@@ -19,14 +19,21 @@ Works best together with **Voxy SeedGen** — it pre-generates distant terrain f
 - **Real block colours** — the map can now be drawn in each block's actual colours, and this is the default style; for now only vanilla blocks are covered, mod support is planned.
 - **See the whole world at a glance** — the map is built directly from the LOD data Voxy has already stored, so opening it shows the entire explored world at once; nothing is loaded or generated while the map is open, and newly explored areas appear on the map as you play.
 - **Opens fast, runs well** — the first open takes a few seconds, and each world keeps its own cache, so afterwards (even after restarting the game) it opens almost instantly; while the map is open, world rendering is paused so the frame rate goes to the map.
-- **A 3D map you can orbit** — GPU-rendered terrain at a true 1:1 scale: middle-click switches, drag to orbit, scroll to zoom; it updates live and stays smooth.
-- **Smooth animation** — the map scales in and out, wheel zoom anchors on the cursor, Space eases the view onto the player, leaving 3D plays a short rotation back to the flat map, and switching between 2D and 3D is seamless.
-- **Works with your pack** — Fabric 26.2 / 26.1.2 and NeoForge 1.21.1; supports Voxy SeedGen, terrain mods and biome mods; 9 languages.
+- **An immersive 3D map** — GPU-rendered voxel terrain at a true 1:1 scale: middle-click switches, drag to orbit, scroll to zoom; it updates live, stays smooth, and 2D/3D switch seamlessly.
+- **Works with your pack** — Fabric 26.2 / 26.1.2 and NeoForge 1.21.1; supports Voxy SeedGen, terrain mods and biome mods; 9 languages, and shows (and adds) Xaero's Minimap waypoints.
 - **Looks good and is easy to tune** — seven palettes (default: the 200-colour **Block colours** material palette), contours, hillshade, water-depth shading, biome borders and labels, a right-click menu (copy / teleport / export PNG), per-world memory, and an in-game config screen where every option is explained.
 
 ## Screenshots
 
-### Fullscreen map
+### 3D mode
+
+![3D mode 0](img/en_12.png)
+
+![3D mode 1](img/en_13.png)
+
+![3D mode 2](img/en_14.png)
+
+### 2D mode
 
 Using the **Tectonic mod**'s "i use voxy btw" preset terrain, Voxy SeedGen distance 382 chunks, yellow box = real render distance:
 
@@ -44,15 +51,7 @@ Close-up: contours, hillshade, water-depth shading, biome borders and labels:
 
 ![Fullscreen map close-up (vanilla terrain)](img/en_2.png)
 
-3D mode:
-
-![3D mode 0](img/en_10.png)
-
-![3D mode 1](img/en_8.png)
-
-![3D mode 2](img/en_6.png)
-
-Config screen:
+### Config screen
 
 ![Config screen](img/en_7.png)
 
@@ -81,7 +80,7 @@ Using the **Tectonic mod**'s "i use voxy btw" preset terrain, Voxy SeedGen dista
 | Re-centre on the player | `Space` |
 | Zoom | Mouse wheel |
 | Pan | Hold left mouse button and drag |
-| Switch 2D ↔ 3D | Middle-click, or the **3D** button |
+| Switch 2D ↔ 3D | Middle-click, or the **3D** button at the top-right |
 | Orbit the 3D camera | Hold middle mouse button and drag |
 | Map menu | Right mouse button (copy coordinates / teleport / export PNG / add a Xaero waypoint) |
 | Toggle player track | Bottom-left **track** button |
@@ -107,7 +106,7 @@ The complete option list is in **[TECHNICAL.md](TECHNICAL.md#config-reference)**
 
 - **The map only covers part of the world / the edges are black?** Voxy is missing (NeoForge also needs Roxy), or SeedGen is not installed and the map only covers what Voxy actually stored. Black edges mean "no data", not a rendering error.
 - **Stuck on "loading terrain" on NeoForge 1.21.1?** If Voxy SeedGen 0.3.1 is installed alongside Roxy, replace it with **Voxy SeedGen 0.3.0**: 0.3.1 targets native Voxy 0.6.0 and crashes under Roxy's translated Voxy 0.2.16. Also make sure Voxy, Roxy and Sodium are all present.
-- **The map looks wrong right after opening?** It corrects itself once loading finishes; if it still looks wrong, click **Refresh** in the bottom-right corner.
+- **The map looks wrong right after opening, or some areas do not appear?** It corrects itself once loading finishes; if it still looks wrong, click **Refresh** in the bottom-right corner.
 - **Frame rate feels low?** Keep `skipWorldRender` on (it is by default); turning off the biome overlay or using a coarser map scale also helps.
 - **Only part of the map's tiles show up?** This is most likely the VRAM budget; adjust it in the config screen to match your GPU's memory.
 
@@ -150,15 +149,21 @@ MIT — see [LICENSE](LICENSE). Icon and screenshots © Tsutsutsuu.
 - **新的按方块实际颜色着色** —— 现在已经支持按照方块实际颜色绘制地图，已经设为默认配置，暂时只支持原版方块，Mod支持计划中。
 - **一眼看完整张地图** —— 地图直接用 Voxy 已经存下的 LOD 数据构建，打开就是整片探索过的世界；开图期间不加载、不生成任何东西，之后探索到的新区域也会实时出现在地图上。
 - **开得快，性能好** —— 首次打开几秒出图，每个世界都有自己的缓存，之后（包括重启游戏后）几乎秒开；开图时世界渲染会暂停，帧率全留给地图。
-- **能环绕的 3D 地图** —— GPU 渲染、按真实 1:1 渲染的地形：中键拖动就能切换；拖动环绕、滚轮缩放，实时刷新，性能好。
-- **动画顺滑** —— 开关图有缩放动画、滚轮以鼠标为锚点平滑缩放、空格缓动定位到玩家、退出 3D 时短暂旋转回平面地图，2D 模式和 3D 模式之间无缝切换。
-- **兼容你的整合包** —— Fabric 26.2 / 26.1.2 与 NeoForge 1.21.1 都能用；支持 Voxy SeedGen、地形模组和群系模组；9 种语言。
+- **沉浸式的 3D 地图** —— GPU 渲染、按真实 1:1 渲染的体素地形：中键拖动就能切换；拖动环绕、滚轮缩放，实时刷新，性能好。2D 模式和 3D 模式之间无缝切换。
+- **兼容你的整合包** —— Fabric 26.2 / 26.1.2 与 NeoForge 1.21.1 都能用；支持 Voxy SeedGen、地形模组和群系模组；9 种语言。支持显示和添加 Xaero 中的路径点。
 - **好看也好调** —— 7 套配色（默认：**方块颜色**的 200 色材质色表）、等高线、山体阴影、水深着色、群系边界与标签、右键菜单（复制 / 传送 / 导出 PNG）、每个世界独立记忆，以及每项都有说明的游戏内配置屏。
 
 ## 截图
 
+### 3D 模式
 
-### 全屏地图
+![3D模式-0](img/zh_12.png)
+
+![3D模式-1](img/zh_13.png)
+
+![3D模式-2](img/zh_14.png)
+
+### 2D 模式
 
 使用 **Tectonic Mod** 的 "i use voxy btw" 预设地形，Voxy SeedGen 距离 382 区块，黄色框为真实渲染距离：
 
@@ -176,15 +181,7 @@ MIT — see [LICENSE](LICENSE). Icon and screenshots © Tsutsutsuu.
 
 ![全屏地图近景（原版地形）](img/zh_2.png)
 
-3D模式：
-
-![3D模式-0](img/zh_10.png)
-
-![3D模式-1](img/zh_8.png)
-
-![3D模式-2](img/zh_6.png)
-
-配置界面：
+### 配置界面
 
 ![配置界面](img/zh_7.png)
 
@@ -239,7 +236,7 @@ MIT — see [LICENSE](LICENSE). Icon and screenshots © Tsutsutsuu.
 
 - **地图只覆盖了一部分 / 边缘是黑的？** 没装 Voxy（NeoForge 还需要 Roxy），或者没装 SeedGen，地图只覆盖 Voxy 已存下的数据——黑边是「没有数据」，不是渲染错误。
 - **NeoForge 1.21.1 卡在「加载地形」？** 如果同时装了 Roxy 和 Voxy SeedGen 0.3.1，请把 SeedGen 换成 **0.3.0**：0.3.1 面向原生 Voxy 0.6.0，在 Roxy 翻译的 Voxy 0.2.16 下会崩溃。也确认 Voxy、Roxy、Sodium 都已安装。
-- **刚打开地图地图有错误？某些区块加载不出来？** 等加载完之后会自动修正，如果还是没修正，点右下角刷新就好。
+- **刚打开地图时有错误？某些区块加载不出来？** 等加载完之后会自动修正，如果还是没修正，点右下角刷新就好。
 - **帧率偏低？** 保持 `skipWorldRender` 开启（默认就是开）；关闭群系叠加、把地图比例调粗也能减负。
 - **只能显示一部分地图瓦片？** 大概率是显存预算的限制原因，可以根据自己显存容量在配置界面调整。
 
