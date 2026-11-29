@@ -33,6 +33,8 @@ Works best together with **Voxy SeedGen** — it pre-generates distant terrain f
 
 ![3D mode 2](img/en_14.png)
 
+![3D mode 3](img/en_15.png)
+
 ### 2D mode
 
 Using the **Tectonic mod**'s "i use voxy btw" preset terrain, Voxy SeedGen distance 382 chunks, yellow box = real render distance:
@@ -162,6 +164,8 @@ MIT — see [LICENSE](LICENSE). Icon and screenshots © Tsutsutsuu.
 ![3D模式-1](img/zh_13.png)
 
 ![3D模式-2](img/zh_14.png)
+
+![3D模式-3](img/zh_15.png)
 
 ### 2D 模式
 
