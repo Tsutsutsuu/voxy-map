@@ -47,6 +47,7 @@ param(
     [switch]$NoScreenshots,
     [switch]$NoImages,
     [string[]]$DropImage = @(),
+    [switch]$NoIcon,
     [string]$ImageMapFile = '',
     [string]$Readme = 'README.md',
     [string]$BaseUrl = 'https://raw.githubusercontent.com/Tsutsutsuu/voxy-map/main/img',
@@ -88,8 +89,12 @@ switch ($Language) {
 # ---- platform-only removals that must happen before the image rewrite, because
 #      those elements reference images that have no CDN URL (the project icon) ----
 if ($Format -eq 'modrinth') {
-    # the platform shows the project icon itself
-    $text = [regex]::Replace($text, '(?m)^<p align="left"><img src="[^"]+"[^>]*></p>\n\n', '')
+    # Modrinth supports a subset of HTML (XSS whitelist, so img/p/width are fine), and the
+    # README's icon block has no Markdown equivalent because of the 112px width - keep it
+    # unless the caller asks for text only.
+    if ($NoIcon) {
+        $text = [regex]::Replace($text, '(?m)^<p align="left"><img src="[^"]+"[^>]*></p>\n\n', '')
+    }
     # anchors on Chinese headings are not guaranteed to resolve on the platform
     $text = [regex]::Replace($text, '(?m)^.*\[English\]\(#voxy-map\).*\[简体中文\]\(#简体中文\).*\n\n', '')
 }
