@@ -105,8 +105,15 @@ public final class VoxyMapConfig {
     public static final Value<Boolean> LIVE_TILES = new Value<>("liveTiles", true);
     /** Soft resident tile cap; eviction only happens above this, down to ~70%. */
     public static final Value<Integer> TILE_RESIDENT_CAP = new Value<>("tileResidentCap", 1024);
-    /** Estimated VRAM budget for tile textures (256×256 RGBA ≈ 256 KiB each). */
+    /** VRAM budget for the 2D tile textures (256×256 RGBA ≈ 256 KiB each). */
     public static final Value<Integer> GPU_TEXTURE_BUDGET_MB = new Value<>("gpuTextureBudgetMb", 512);
+    /**
+     * VRAM budget for the 3D atlas pages, kept separate from {@link #GPU_TEXTURE_BUDGET_MB}: the
+     * two views own different GPU resources and used to share one estimate, so the map could use
+     * twice the configured amount. Each resident 3D tile owns one 256×256 atlas slot (256 KiB), so
+     * the tile cap is {@code budget × 4}.
+     */
+    public static final Value<Integer> GPU_3D_TEXTURE_BUDGET_MB = new Value<>("gpu3dTextureBudgetMb", 512);
     /** Experimental: build 3D mesh per map tile and rebuild only changed tiles. */
     /** Disk .vxt cache soft limit. Oldest files are removed first. */
     public static final Value<Integer> DISK_CACHE_MAX_MB = new Value<>("diskCacheMaxMb", 8192);

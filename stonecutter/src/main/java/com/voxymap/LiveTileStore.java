@@ -1649,7 +1649,9 @@ public final class LiveTileStore {
 
     /** Applies one live Voxy section; called from the Voxy event worker, one thread at a time. */
     public void applySection(long key, long[] raw, Set<Long> waterIds) {
-        long[] cols = VoxySectionDecoder.decode(key, raw, waterIds);
+        MapData.DimensionRules rules = MapData.dimensionRules();
+        long[] cols = VoxySectionDecoder.decode(key, raw, waterIds,
+                rules.buriedRule, rules.skipCeiling);
         if (cols == null) return;
         sectionCount.incrementAndGet();
         int lvl = (int) ((key >>> 60) & 0xF);

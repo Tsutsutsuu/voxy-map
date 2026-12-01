@@ -124,6 +124,7 @@ public final class VoxyMapConfig {
     // ---- performance ---------------------------------------------------------------------------
     public static final Value<Integer> TILE_RESIDENT_CAP;
     public static final Value<Integer> GPU_TEXTURE_BUDGET_MB;
+    public static final Value<Integer> GPU_3D_TEXTURE_BUDGET_MB;
     public static final Value<Integer> GPU3D_BUILD_THREADS;
     public static final Value<Integer> GPU3D_BATCH_BUILD;
     public static final Value<Boolean> SKIP_WORLD_RENDER;
@@ -312,8 +313,11 @@ public final class VoxyMapConfig {
         b.comment("Performance / 性能").push("perf");
         TILE_RESIDENT_CAP = new Value<>(b.comment("Soft resident tile cap")
                 .defineInRange("tileResidentCap", 1024, 64, 65536), 1024);
-        GPU_TEXTURE_BUDGET_MB = new Value<>(b.comment("Tile-texture VRAM budget in MB (shared 2D/3D estimate)")
+        GPU_TEXTURE_BUDGET_MB = new Value<>(b.comment("2D tile-texture VRAM budget in MB")
                 .defineInRange("gpuTextureBudgetMb", 512, 16, 4096), 512);
+        GPU_3D_TEXTURE_BUDGET_MB = new Value<>(b.comment(
+                "3D atlas VRAM budget in MB (independent of the 2D tile budget)")
+                .defineInRange("gpu3dTextureBudgetMb", 512, 16, 4096), 512);
         GPU3D_BUILD_THREADS = new Value<>(b.comment("3D mesh build threads (0 = automatic)")
                 .defineInRange("gpu3dBuildThreads", 0, 0, 16), 0);
         GPU3D_BATCH_BUILD = new Value<>(b.comment("3D mesh uploads per frame")

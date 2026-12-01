@@ -358,10 +358,7 @@ public class MapScreen extends Screen {
         var p0 = Minecraft.getInstance().player;
         MapData data = MapData.INSTANCE;
         sliderValue = data.getMapScale();
-        if (!data.isOverworld()) {
-            // the map only knows the overworld LOD storage: nothing to load here
-            return;
-        }
+
         startNotice = VoxyMapConfig.SHOW_START_NOTICE.get() && !startNoticeDismissedThisSession;
         // A world created minutes ago is still being filled by SeedGen: show the dialog and wait
         // instead of building a nearly empty map. Either the initial delay expires (MapData.tick)
@@ -467,11 +464,7 @@ public class MapScreen extends Screen {
             g.fill(0, 0, width, height, 0xFF0A0A0A);
         }
         MapData data = MapData.INSTANCE;
-        if (!data.isOverworld()) {
-            // nether / end: no map is built or drawn, only the notice
-            drawStatusLine(g, Component.translatable("voxymap.ui.overworldOnly"), 24, COL_WARN);
-            return;
-        }
+
         // open/close animation (time based): keep the original quadratic ease-out here, it was
         // tuned for the map appearing/disappearing - the shared cubic curve is only for view moves.
         if (!closing) {
@@ -612,6 +605,8 @@ public class MapScreen extends Screen {
         // A zoomed-out viewport shows hundreds of small tiles; allow each of them to repaint less
         // often so live updates cannot saturate the colour pool with jobs that immediately go stale.
         live.setLiveRepaintIntervalMs(liveRepaintIntervalFor(LiveTileStore.TILE_PIXELS * mapZoomDevice()));
+        // Below 1:1 a map pixel is smaller than a device pixel: bilinear stops the shimmer.
+        live.setSmoothSampling(mapZoomDevice() < 1.0);
         maybeCancelStaleSource(live);
         String style = data.getStyle();
         int sea = data.seaLevel();
@@ -704,18 +699,26 @@ public class MapScreen extends Screen {
         double uiScale = mc.getWindow().getGuiScale();
         secondary.add(String.format(Locale.ROOT, "view: zoom=%.3f (dev=%.2f) ui=%d fps=%d",
                 zoom, mapZoomDevice(), (int) uiScale, mc.getFps()));
-        double wx = screenToWorldX(mouseX);
-        double wz = screenToWorldZ(mouseY);
-        secondary.add(String.format(Locale.ROOT, "hover: %.0f %.0f h=%d b=%d",
-                wx, wz, data.surfaceYAt((int) Math.round(wx), (int) Math.round(wz)),
-                data.biomeAt((int) Math.round(wx), (int) Math.round(wz))));
+        // Hover readout: the 3D view must ray-pick the terrain, the 2D math below only in 2D.
+        if (view3d) {
+            double[] hit = pickWorld3d(mouseX, mouseY);
+            secondary.add(hit == null ? "hover: -"
+                    : String.format(Locale.ROOT, "hover: %.0f %.0f h=%d b=%d",
+                            hit[0], hit[2], (int) Math.floor(hit[1]),
+                            data.biomeAt((int) Math.round(hit[0]), (int) Math.round(hit[2]))));
+        } else {
+            double wx = screenToWorldX(mouseX);
+            double wz = screenToWorldZ(mouseY);
+            secondary.add(String.format(Locale.ROOT, "hover: %.0f %.0f h=%d b=%d",
+                    wx, wz, data.surfaceYAt((int) Math.round(wx), (int) Math.round(wz)),
+                    data.biomeAt((int) Math.round(wx), (int) Math.round(wz))));
+        }
         secondary.add("labels: " + labelPanelState(data, mapZoomDevice()) + " / "
                 + (data.getBiomeLabelsFlat().length / 3) + " total");
         if (view3d) {
             primary.addAll(Gpu3DMap.debugLines());
-            int[] dbgEdges = data.isBiomeOverlay() ? data.getBiomeEdgeSnapshot() : null;
             primary.add("labels3d: " + labels3dDrawn + " / " + labels3dTotal);
-            primary.add("overlay: biome=" + (dbgEdges == null ? "off" : "on")
+            primary.add("overlay: biome=" + (data.isBiomeOverlay() ? "on" : "off")
                     + " rd=" + (data.isRenderDistanceOverlay() ? "on" : "off"));
             if (cam3d != null) {
                 primary.add(String.format(Locale.ROOT, "cam: t=(%.0f,%.0f,%.0f) y=%.2f p=%.2f d=%.0f",
@@ -981,7 +984,7 @@ public class MapScreen extends Screen {
     }
 
     private void pump3DTiles(MapData data) {
-        if (cam3d == null || !data.isTile2DMode()) return;
+        if (cam3d == null) return;
         double radiusWorld = Math.max(2048.0, Math.min(8192.0, cam3d.distance * 2.0));
         int pb = Math.max(1, data.getPixelBlocks());
         int radiusTiles = (int) Math.ceil(radiusWorld / (256.0 * pb));
@@ -2582,7 +2585,7 @@ public class MapScreen extends Screen {
         // read `doubleClick`.
         if (closing) return true;
         MapData data = MapData.INSTANCE;
-        if (!data.isOverworld()) return true;
+        if (!data.isMapDimension()) return true;
         if (MapData.INSTANCE.oversizePixels > 0) {
             OversizeBox box = oversizeBox();
             boolean hasSafe = data.oversizeSafePixelBlocks > 0;
@@ -2955,7 +2958,7 @@ public class MapScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mx, double my, double scrollX, double scrollY) {
-        if (!MapData.INSTANCE.isOverworld()) return true;
+        if (!MapData.INSTANCE.isMapDimension()) return true;
         if (startNotice) return true;
         if (scrollY == 0) return false;
         if (view3d && cam3d != null) {

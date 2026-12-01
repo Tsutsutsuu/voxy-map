@@ -90,6 +90,29 @@ public final class Gpu3DMap {
     /** Fixed clear-noon overworld colours: no weather, daylight or biome variation. */
     private static final int CLEAR_SKY_COLOR = 0xFF79A7FF;
     private static final int CLEAR_FOG_COLOR = 0xFFC0D8FF;
+
+    /**
+     * Vanilla effect colours of the other dimensions, hardcoded: the nether has no sky, so its
+     * backdrop is the biome fog colour (nether_wastes {@code #330808}); the end's void is black.
+     */
+    private static final int NETHER_SKY_COLOR = 0xFF330808;
+    private static final int NETHER_FOG_COLOR = 0xFF330808;
+    private static final int END_SKY_COLOR = 0xFF000000;
+    private static final int END_FOG_COLOR = 0xFF000000;
+
+    /** End only: a void column is world bottom, so island edges get a wall. */
+    private static boolean voidIsBottom;
+
+    private static int[] dimensionSkyColors() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level != null && mc.level.dimension() == net.minecraft.world.level.Level.NETHER) {
+            return new int[]{NETHER_SKY_COLOR, NETHER_FOG_COLOR};
+        }
+        if (mc.level != null && mc.level.dimension() == net.minecraft.world.level.Level.END) {
+            return new int[]{END_SKY_COLOR, END_FOG_COLOR};
+        }
+        return new int[]{CLEAR_SKY_COLOR, CLEAR_FOG_COLOR};
+    }
     private static final int SKY_BLACK = 0xFF050508;
     /** Above this camera height (with a 1000 block fade) fog is off and the sky goes black. */
     private static final float HIGH_CAMERA_START = 3000f;
@@ -243,6 +266,8 @@ public final class Gpu3DMap {
         return Math.max(1, Math.min(16, configured));
     }
     private static GpuSampler sampler;
+    /** Bilinear sampling for the far (third) LOD layer, where a texel is far below a pixel. */
+    private static GpuSampler farSampler;
     /**
      * Size of the main target's depth attachment, which this pass now shares (26.2 kept a private
      * D32 texture). Only used for the Q debug panel line.
@@ -347,15 +372,17 @@ public final class Gpu3DMap {
 
     private static void ensureAtlas() {
         if (sampler != null) return;
-        // 1.21.1 has no sampler objects; the atlas textures carry NEAREST + clamp-to-edge.
+        // 1.21.1 has no sampler objects: RenderPass applies the requested mode to the bound page.
         sampler = GpuSampler.CLAMP_NEAREST;
+        farSampler = GpuSampler.CLAMP_LINEAR;
     }
 
-    /** Upper bound for GPU tiles derived from the shared tile-texture VRAM budget. */
+    /** Upper bound for GPU tiles derived from the 3D-only atlas VRAM budget. */
     private static int maxGpuTiles() {
-        // gpuTextureBudgetMb is also used by the 2D tile textures; each 3D tile owns one
-        // 256x256 RGBA atlas slot (4 slots per MiB), so this bounds the 3D atlas to that budget.
-        int budgetMb = Math.max(16, VoxyMapConfig.GPU_TEXTURE_BUDGET_MB.get());
+        // Separate from gpuTextureBudgetMb (the 2D tile textures): each 3D tile owns one 256x256
+        // RGBA atlas slot (4 slots per MiB), so this bounds the 3D atlas to its own budget without
+        // the 2D textures shrinking it (they used to share one estimate, i.e. up to 2x the value).
+        int budgetMb = Math.max(16, VoxyMapConfig.GPU_3D_TEXTURE_BUDGET_MB.get());
         return Math.max(16, budgetMb * 4);
     }
 
@@ -881,6 +908,10 @@ public final class Gpu3DMap {
                 }
             }
         }
+
+        // Area-weighted accumulators for the per-tile brightness-conservation gain below.
+        double topArea = 0, topCol = 0, wallArea = 0, wallCol = 0;
+
         // ---- flat tops, greedily merged over equal-height cells ----
         for (int gz = 0; gz < grid; gz++) {
             for (int gx = 0; gx < grid; gx++) {
@@ -916,6 +947,8 @@ public final class Gpu3DMap {
                 double u1 = (sx + (double) Math.min(texMax + 1, (gx + w) * step)) / ATLAS;
                 double v0 = (sy + (double) Math.min(texMax + 1, gz * step)) / ATLAS;
                 double v1 = (sy + (double) Math.min(texMax + 1, (gz + d) * step)) / ATLAS;
+                topArea += (double) w * d;
+                topCol += (double) (aoCell[i0] & 0xFF) * w * d;
                 int b = s.vi;
                 s.curAo = vao[aoBase] & 0xFF;
                 voxAdd(s, wx0, y0, wz0, u0, v0);
@@ -955,7 +988,10 @@ public final class Gpu3DMap {
                 double u = (sx + Math.min(texMax, x) + 0.5) / ATLAS;
                 double v0 = (sy + (double) Math.min(texMax + 1, gz * step)) / ATLAS;
                 double v1 = (sy + (double) Math.min(texMax + 1, (gz + run) * step)) / ATLAS;
-                wallColors(s, aoCell[i], 0.74f, advancedLook); // east: shadow side
+                wallColors(s, aoCell[i], 0.74f, y - ny, advancedLook); // east: shadow side
+                double waE = (double) (y - ny) * run;
+                wallArea += waE;
+                wallCol += waE * (s.curAoHigh + s.curAoLow) * 0.5;
                 voxWallX(s, xEdge, ny, y, z0, z1, u, v0, v1, true);
                 minY = Math.min(minY, ny);
                 gz += run;
@@ -981,7 +1017,10 @@ public final class Gpu3DMap {
                 double u = (sx + Math.min(texMax, x) + 0.5) / ATLAS;
                 double v0 = (sy + (double) Math.min(texMax + 1, gz * step)) / ATLAS;
                 double v1 = (sy + (double) Math.min(texMax + 1, (gz + run) * step)) / ATLAS;
-                wallColors(s, aoCell[i], 0.92f, advancedLook); // west: lit side
+                wallColors(s, aoCell[i], 0.92f, y - ny, advancedLook); // west: lit side
+                double waW = (double) (y - ny) * run;
+                wallArea += waW;
+                wallCol += waW * (s.curAoHigh + s.curAoLow) * 0.5;
                 voxWallX(s, xEdge, ny, y, z0, z1, u, v0, v1, true);
                 minY = Math.min(minY, ny);
                 gz += run;
@@ -1010,7 +1049,10 @@ public final class Gpu3DMap {
                 double v = (sy + Math.min(texMax, z) + 0.5) / ATLAS;
                 double u0 = (sx + (double) Math.min(texMax + 1, gx * step)) / ATLAS;
                 double u1 = (sx + (double) Math.min(texMax + 1, (gx + run) * step)) / ATLAS;
-                wallColors(s, aoCell[i], 0.76f, advancedLook); // south: shadow side
+                wallColors(s, aoCell[i], 0.76f, y - ny, advancedLook); // south: shadow side
+                double waS = (double) (y - ny) * run;
+                wallArea += waS;
+                wallCol += waS * (s.curAoHigh + s.curAoLow) * 0.5;
                 voxWallZ(s, zEdge, ny, y, x0, x1, v, u0, u1, true);
                 minY = Math.min(minY, ny);
                 gx += run;
@@ -1036,7 +1078,10 @@ public final class Gpu3DMap {
                 double v = (sy + Math.min(texMax, z) + 0.5) / ATLAS;
                 double u0 = (sx + (double) Math.min(texMax + 1, gx * step)) / ATLAS;
                 double u1 = (sx + (double) Math.min(texMax + 1, (gx + run) * step)) / ATLAS;
-                wallColors(s, aoCell[i], 0.90f, advancedLook); // north: lit side
+                wallColors(s, aoCell[i], 0.90f, y - ny, advancedLook); // north: lit side
+                double waN = (double) (y - ny) * run;
+                wallArea += waN;
+                wallCol += waN * (s.curAoHigh + s.curAoLow) * 0.5;
                 voxWallZ(s, zEdge, ny, y, x0, x1, v, u0, u1, true);
                 minY = Math.min(minY, ny);
                 gx += run;
@@ -1066,7 +1111,7 @@ public final class Gpu3DMap {
                 double u = (sx + Math.min(texMax, gx * step) + 0.5) / ATLAS;
                 double v = (sy + Math.min(texMax, gz * step) + 0.5) / ATLAS;
                 float low = (float) (y - skirt);
-                wallColors(s, aoCell[i], 0.605f, advancedLook); // skirt
+                wallColors(s, aoCell[i], 0.605f, (float) skirt, advancedLook); // skirt
                 // On the west/north edges the skirt is always emitted, but the regular wall loop may
                 // already have drawn a wall here when the neighbouring tile is lower. Drawing both
                 // puts two coplanar surfaces at the same edge (z-fighting). Skip the skirt where the
@@ -1096,6 +1141,21 @@ public final class Gpu3DMap {
                 minY = Math.min(minY, low);
             }
         }
+
+        // ---- whole-tile brightness conservation ----
+        // One scalar for the whole tile: per-corner AO, wall direction and the contact gradient keep
+        // their relative values, only the average is pushed back toward the texture brightness.
+        // Capped so a flat neighbour tile cannot look brighter than this one. Folded into the vertex
+        // write loop below, so it costs no extra pass over the vertex arrays.
+        float conserveGain = 1f;
+        double brightArea = topArea + wallArea;
+        if (brightArea > 0.5) {
+            double mean = (topCol + wallCol) / brightArea;       // 0..255
+            if (mean > 1.0) {
+                conserveGain = (float) Math.min(WALL_CONSERVE_MAX_GAIN, 255.0 / mean);
+            }
+        }
+
         double cx = tile.minWX + LiveTileStore.TILE_PIXELS * pb * 0.5;
         double cz = tile.minWZ + LiveTileStore.TILE_PIXELS * pb * 0.5;
         if (s.ii == 0) {
@@ -1107,8 +1167,10 @@ public final class Gpu3DMap {
         BufferBuilder bb = new BufferBuilder(alloc, VertexFormat.Mode.TRIANGLES,
                 DefaultVertexFormat.POSITION_TEX_COLOR);
         for (int i = 0; i < s.vi; i++) {
+            int c = conserveGain == 1f ? s.col[i]
+                    : Math.min(255, Math.round(s.col[i] * conserveGain));
             bb.addVertex(s.px[i], s.py[i], s.pz[i])
-                    .setColor(s.col[i], s.col[i], s.col[i], 255)
+                    .setColor(c, c, c, 255)
                     .setUv(s.pu[i], s.pv[i]);
         }
         MeshData mesh = bb.buildOrThrow();
@@ -1163,7 +1225,9 @@ public final class Gpu3DMap {
                 : (int) (packed & 0xFFFF) - 32768;
         top = SurfaceClassTable.INSTANCE.adjustedTop(packed, top);
         if (packed == VoxyMerge.LONG_EMPTY || (top == VoxyMerge.NO_TOP && floor == VoxyMerge.NO_SOLID)) {
-            return Float.NaN;
+            // The End's void is empty all the way down: give it y=0 so the island edge gets a wall
+            // instead of staying a paper-thin sheet. Elsewhere an unknown column has no height.
+            return voidIsBottom ? 0f : Float.NaN;
         }
         return (float) ((top == VoxyMerge.NO_TOP ? floor + 1 : top + 1) * vscale);
     }
@@ -1205,13 +1269,23 @@ public final class Gpu3DMap {
      * Wall colours: a direction-dependent face factor (sun comes from the north-west, so the west
      * and north walls are the lit sides) plus a vertical gradient (bottom ~18% darker than the top).
      */
-    private static void wallColors(VoxelScratch s, int ao, float factor, boolean advancedLook) {
+    /** Step height (blocks) at which a wall gets the full direction shading. */
+    private static final float WALL_FALLOFF_BLOCKS = 5f;
+    /** Cap for the per-tile brightness-conservation gain applied at the end of buildVoxel. */
+    private static final float WALL_CONSERVE_MAX_GAIN = 1.12f;
+
+    private static void wallColors(VoxelScratch s, int ao, float factor, float gap, boolean advancedLook) {
         if (!advancedLook) {
             s.curAoLow = 255;
             s.curAoHigh = 255;
             return;
         }
-        int high = Math.max(40, Math.round(ao * factor));
+        // Only the direction factor is scaled by the step height, so a 1-block terrace stops being
+        // shaded like a cliff. AO (and the AO-derived contact gradient at the base) is untouched:
+        // walls keep their shading, they just stop adding a uniform darker band across the tile.
+        float k = Math.min(1f, gap / WALL_FALLOFF_BLOCKS);
+        float face = 1f - (1f - factor) * k;
+        int high = Math.max(40, Math.round(ao * face));
         s.curAoHigh = high;
         s.curAoLow = Math.max(40, Math.round(high * 0.82f));
     }
@@ -2413,8 +2487,10 @@ public final class Gpu3DMap {
         Matrix4f viewProj = new Matrix4f(proj).mul(view);
         // ---- advanced 3D look: fixed sky colours + height-based horizontal fog ----
         boolean skyFog = skyFogActive();
-        int skyColor = CLEAR_SKY_COLOR;
-        int horizonColor = CLEAR_FOG_COLOR;
+        voidIsBottom = mc.level != null && mc.level.dimension() == net.minecraft.world.level.Level.END;
+        int[] skyPalette = dimensionSkyColors();
+        int skyColor = skyPalette[0];
+        int horizonColor = skyPalette[1];
         float fogStart = 0f;
         float fogEnd = 0f;
         float fogStrength = 0f;
@@ -2432,8 +2508,8 @@ public final class Gpu3DMap {
             float highFade = (camHeight - HIGH_CAMERA_START) / HIGH_CAMERA_FADE;
             highFade = Math.max(0f, Math.min(1f, highFade));
             highFade = highFade * highFade * (3f - 2f * highFade);
-            skyColor = lerpColor(CLEAR_SKY_COLOR, SKY_BLACK, highFade);
-            horizonColor = lerpColor(CLEAR_FOG_COLOR, SKY_BLACK, highFade);
+            skyColor = lerpColor(skyPalette[0], SKY_BLACK, highFade);
+            horizonColor = lerpColor(skyPalette[1], SKY_BLACK, highFade);
             // Fog end is FIXED (independent of camera distance/target): the map always keeps the
             // same far fading range. Only the start changes.
             float lookDownDeg = (float) Math.toDegrees(-cam.pitch);
@@ -2443,7 +2519,7 @@ public final class Gpu3DMap {
             gate = Math.max(0f, Math.min(1f, gate));
             fogStrength = gate * gate * (3f - 2f * gate) * (1f - highFade);
             fogEnd = Math.max(1000f, Math.min(60000f, VoxyMapConfig.FOG_DISTANCE_3D.get()));
-            fogStart = Math.max(600f, Math.min(fogEnd * 0.85f, camHeight * 2.0f));
+            fogStart = Math.max(400f, Math.min(fogEnd * 0.85f, camHeight * 2.0f));
         }
         depthWidth = target.width;
         depthHeight = target.height;
@@ -2508,11 +2584,14 @@ public final class Gpu3DMap {
             float half = mc.level == null ? 128f
                     : LiveTileStore.TILE_PIXELS * MapData.INSTANCE.getPixelBlocks() * 0.5f;
             int visible = 0;
+            // The third (farthest) LOD step is always minified: sample it bilinearly.
+            int farStep = meshStep(VoxyMapConfig.GPU_TERRAIN_FAR_STEP.get());
             for (TileGpu tile : TILES.values()) {
                 if (!boxVisible(viewProj, tile.centerX, tile.centerZ,
                         tile.minY, tile.maxY, half)) continue;
                 visible++;
-                pass.bindTexture("Sampler0", tile.slot.page.view, sampler);
+                pass.bindTexture("Sampler0", tile.slot.page.view,
+                        tile.step >= farStep ? farSampler : sampler);
                 pass.setVertexBuffer(0, tile.vertices);
                 pass.setIndexBuffer(tile.indices);
                 pass.drawIndexed(tile.indexCount);

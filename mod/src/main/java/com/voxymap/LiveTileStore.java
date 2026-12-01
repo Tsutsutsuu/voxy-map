@@ -1249,6 +1249,22 @@ public final class LiveTileStore {
         }
     }
 
+    /** 1.21.1 has no per-draw sampler, so the tile textures themselves switch filter mode. */
+    private boolean smoothSampling;
+
+    /**
+     * Bilinear sampling while a map pixel is smaller than a device pixel. NEAREST point-samples a
+     * single texel out of many at low zoom, which shimmers; LINEAR averages 2x2 instead. Switched
+     * back to NEAREST when zoomed in so magnified pixels stay crisp.
+     */
+    public void setSmoothSampling(boolean smooth) {
+        if (smooth == smoothSampling) return;
+        smoothSampling = smooth;
+        for (LiveTile tile : tiles.values()) {
+            if (tile.dynamic != null) tile.dynamic.setFilter(smooth, false);
+        }
+    }
+
     public long textureBytes() {
         return (long) textureCount() * TEXTURE_BYTES;
     }
@@ -1649,7 +1665,9 @@ public final class LiveTileStore {
 
     /** Applies one live Voxy section; called from the Voxy event worker, one thread at a time. */
     public void applySection(long key, long[] raw, Set<Long> waterIds) {
-        long[] cols = VoxySectionDecoder.decode(key, raw, waterIds);
+        MapData.DimensionRules rules = MapData.dimensionRules();
+        long[] cols = VoxySectionDecoder.decode(key, raw, waterIds,
+                rules.buriedRule, rules.skipCeiling);
         if (cols == null) return;
         sectionCount.incrementAndGet();
         int lvl = (int) ((key >>> 60) & 0xF);
@@ -2039,6 +2057,7 @@ public final class LiveTileStore {
                     ((c >>> 24) << 24) | (b << 16) | (g << 8) | r);
         }
         DynamicTexture dynamic = new DynamicTexture(image);
+        if (smoothSampling) dynamic.setFilter(true, false);
         ResourceLocation id = ResourceLocation.fromNamespaceAndPath("voxymap",
                 "live_" + tile.tx + "_" + tile.tz + "_" + Math.abs(textureHash));
         if (tile.texture != null) tile.dispose();

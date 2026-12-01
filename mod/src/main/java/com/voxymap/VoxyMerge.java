@@ -40,6 +40,26 @@ public final class VoxyMerge {
      * surface) from a missing section above it (coarser LODs may still supply the fallback height).
      */
     public static final long EMPTY_COLUMN = Long.MIN_VALUE + 1;
+
+    /**
+     * End-only void lock. A packed pixel with {@code top == NO_TOP} is a normal "nothing to draw"
+     * column, so the lock can ride in the unused bit 21 while the locking level is stored in the
+     * existing topLvl field (bits 48..51): coarser levels may then no longer fill the column, which
+     * is what kept the End void from growing 16-block mip edges into the islands.
+     */
+    private static final long VOID_LOCK = 1L << 21;
+
+    /** Enabled only for dimensions whose void is real emptiness (the End). */
+    private static volatile boolean voidLockEnabled;
+
+    public static void setVoidLockEnabled(boolean enabled) {
+        voidLockEnabled = enabled;
+    }
+
+    /** The lock pixel: a legal "no surface" column that also remembers which level locked it. */
+    private static long voidLockPixel(int lvl) {
+        return ((long) (NO_TOP + 32768) << 24) | ((long) (lvl & 0xF) << 48) | VOID_LOCK;
+    }
     public static final int NO_SOLID = -32768;
     public static final int NO_TOP = -32767;
 
@@ -60,6 +80,7 @@ public final class VoxyMerge {
      * @return prevPacked unchanged, or with the buried bit cleared once the ceiling is locked
      */
     public static long mergeEmptyColumn(long prevPacked, int lvl, int sectionMinWorldY) {
+        if (voidLockEnabled && prevPacked == LONG_EMPTY) return voidLockPixel(lvl);
         if (prevPacked == LONG_EMPTY) return prevPacked;
         boolean curWater = (prevPacked & (1L << 52)) != 0;
         // a water pixel's top is a real water surface (coarse solids are never allowed to poke
@@ -92,6 +113,14 @@ public final class VoxyMerge {
      */
     public static long mergeColumn(long prevPacked, int lvl, int top, int floor,
                                    boolean topFluid, int biome, int slot) {
+        if (voidLockEnabled && (prevPacked & VOID_LOCK) != 0) {
+            // A finer level already declared this column empty: a coarser mip solid is a maximum
+            // over a 16x16 (or coarser) cell and may belong to a neighbouring island, so it must
+            // not fill the void. Real data at the same or a finer level releases the lock.
+            int lockLvl = (int) ((prevPacked >>> 48) & 0xF);
+            if (lvl > lockLvl) return prevPacked;
+            prevPacked &= ~VOID_LOCK;
+        }
         int solidHere = floor != NO_SOLID ? floor : Integer.MIN_VALUE;
         // the visible dry pixel shows the block at the floor, so its material class comes from
         // that block; a section whose top voxel is fluid only gives us the water class, hence 0.

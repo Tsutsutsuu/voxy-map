@@ -128,7 +128,7 @@ public final class MapPerf {
 
     public List<String> lines(MapData data) {
         List<String> out = new ArrayList<>();
-        if (data != null && data.isTile2DMode()) {
+        if (data != null) {
             double frameMs = msPer(frame2dNanos, frames2d);
             out.add(String.format(Locale.ROOT,
                     "p2d %.2fms vis%d res%d | cache %d/%d src %d(%d/%d) ev%d",

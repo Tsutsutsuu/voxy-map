@@ -229,6 +229,7 @@ public class MapConfigScreen extends Screen {
 
         section(Group.PERFORMANCE, "voxymap.config.section.renderBudget");
         add(Group.PERFORMANCE, "gpuTextureBudgetMb", VoxyMapConfig.GPU_TEXTURE_BUDGET_MB, 32, 2048, null);
+        add(Group.PERFORMANCE, "gpu3dTextureBudgetMb", VoxyMapConfig.GPU_3D_TEXTURE_BUDGET_MB, 32, 2048, null);
         section(Group.PERFORMANCE, "voxymap.config.section.tileCache");
         add(Group.PERFORMANCE, "tileResidentCap", VoxyMapConfig.TILE_RESIDENT_CAP, 256, 8192, null);
         add(Group.PERFORMANCE, "keep3dTilesIn2d", VoxyMapConfig.KEEP_3D_TILES_IN_2D, 0, 0, null);

@@ -32,6 +32,8 @@ public final class RenderPass implements AutoCloseable {
     private GpuBuffer vertexBuffer;
     private GpuBuffer indexBuffer;
     private int textureId = -1;
+    /** Requested sampler mode for the bound texture; 1.21.1 keeps the filter on the texture. */
+    private GpuSampler textureSampler;
     private boolean closed;
 
     public RenderPass(RenderPipeline pipeline, Matrix4f modelView, Matrix4f projection) {
@@ -65,6 +67,7 @@ public final class RenderPass implements AutoCloseable {
      */
     public void bindTexture(String samplerName, GpuTextureView view, GpuSampler sampler) {
         this.textureId = view == null || view.texture() == null ? -1 : view.texture().id();
+        this.textureSampler = sampler;
     }
 
     public void setVertexBuffer(int index, GpuBuffer buffer) {
@@ -93,10 +96,23 @@ public final class RenderPass implements AutoCloseable {
         if (textureId >= 0) {
             GlStateManager._activeTexture(GL13.GL_TEXTURE0);
             GlStateManager._bindTexture(textureId);
+            applyTextureFilter();
         }
         vertexBuffer.bindForDraw(indexBuffer);
         GL11.glDrawElements(pipeline.mode().asGLMode, indexCount, GL11.GL_UNSIGNED_INT,
                 (long) firstIndex * 4L);
+    }
+
+    /**
+     * Applies the filter the caller asked for to the currently bound texture. The atlas page is
+     * shared by tiles of every LOD step, so the mode is re-applied per draw (two cheap glTexParameter
+     * calls) instead of being baked in at page creation.
+     */
+    private void applyTextureFilter() {
+        if (this.textureSampler == null) return;
+        int gl = this.textureSampler.filterMode == FilterMode.LINEAR ? GL11.GL_LINEAR : GL11.GL_NEAREST;
+        GlStateManager._texParameter(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, gl);
+        GlStateManager._texParameter(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, gl);
     }
 
     private void applyFixedState(RenderPipeline p) {

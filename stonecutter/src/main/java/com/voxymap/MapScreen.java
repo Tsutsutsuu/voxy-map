@@ -5,6 +5,11 @@ import org.joml.Vector3f;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.texture.AbstractTexture;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.textures.AddressMode;
+import com.mojang.blaze3d.textures.FilterMode;
+import com.mojang.blaze3d.textures.GpuSampler;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
@@ -382,10 +387,6 @@ public class MapScreen extends Screen {
         var p0 = Minecraft.getInstance().player;
         MapData data = MapData.INSTANCE;
         sliderValue = data.getMapScale();
-        if (!data.isOverworld()) {
-            // the map only knows the overworld LOD storage: nothing to load here
-            return;
-        }
         startNotice = VoxyMapConfig.SHOW_START_NOTICE.get() && !startNoticeDismissedThisSession;
         // A world created minutes ago is still being filled by SeedGen: show the dialog and wait
         // instead of building a nearly empty map. Either the initial delay expires (MapData.tick)
@@ -483,11 +484,6 @@ public class MapScreen extends Screen {
             g.fill(0, 0, width, height, 0xFF0A0A0A);
         }
         MapData data = MapData.INSTANCE;
-        if (!data.isOverworld()) {
-            // nether / end: no map is built or drawn, only the notice
-            drawStatusLine(g, Component.translatable("voxymap.ui.overworldOnly"), 24, COL_WARN);
-            return;
-        }
         // open/close animation (time based): keep the original quadratic ease-out here, it was
         // tuned for the map appearing/disappearing - the shared cubic curve is only for view moves.
         if (!closing) {
@@ -892,6 +888,27 @@ public class MapScreen extends Screen {
         MapPerf.INSTANCE.endFrame2d((tx1 - tx0 + 1) * (tz1 - tz0 + 1), live.tileCount());
     }
 
+    /** Cached samplers for the 2D tiles: NEAREST when magnified, bilinear LINEAR when minified. */
+    private static GpuSampler snapSampler;
+    private static GpuSampler smoothSampler;
+
+    private static GpuSampler tileSampler(boolean minified) {
+        if (minified) {
+            if (smoothSampler == null) {
+                smoothSampler = RenderSystem.getSamplerCache().getSampler(
+                        AddressMode.CLAMP_TO_EDGE, AddressMode.CLAMP_TO_EDGE,
+                        FilterMode.LINEAR, FilterMode.LINEAR, false);
+            }
+            return smoothSampler;
+        }
+        if (snapSampler == null) {
+            snapSampler = RenderSystem.getSamplerCache().getSampler(
+                    AddressMode.CLAMP_TO_EDGE, AddressMode.CLAMP_TO_EDGE,
+                    FilterMode.NEAREST, FilterMode.NEAREST, false);
+        }
+        return snapSampler;
+    }
+
     private void drawUnifiedTile(GuiGraphicsExtractor g, MapData data, LiveTileStore live,
                                  int tx, int tz, String style, int sea, int pb,
                                  int tx0, int tx1, int tz0, int tz1) {
@@ -911,14 +928,17 @@ public class MapScreen extends Screen {
         double sw = LiveTileStore.TILE_PIXELS * mapZoomGui();
         double sh = LiveTileStore.TILE_PIXELS * mapZoomGui();
         if (sx + sw < 0 || sy + sh < 0 || sx > width || sy > height) return;
+        AbstractTexture texObj = Minecraft.getInstance().getTextureManager().getTexture(tex);
+        if (texObj == null) return;
         var pose = g.pose();
         pose.pushMatrix();
         pose.translate((float) sx, (float) sy);
         pose.scale((float) mapZoomGui(), (float) mapZoomGui());
-        g.blit(RenderPipelines.GUI_TEXTURED_PREMULTIPLIED_ALPHA, tex,
-                0, 0, 0f, 0f, LiveTileStore.TILE_PIXELS, LiveTileStore.TILE_PIXELS,
-                LiveTileStore.TILE_PIXELS, LiveTileStore.TILE_PIXELS,
-                LiveTileStore.TILE_PIXELS, LiveTileStore.TILE_PIXELS);
+        // Below 1:1 (a map pixel smaller than a device pixel) NEAREST point-samples one texel out of
+        // many and the map shimmers. Bilinear minification averages 2x2 instead, which halves the
+        // amplitude at zero extra VRAM; above 1:1 we keep NEAREST so zoomed-in pixels stay crisp.
+        g.blit(texObj.getTextureView(), tileSampler(mapZoomDevice() < 1.0),
+                0, 0, LiveTileStore.TILE_PIXELS, LiveTileStore.TILE_PIXELS, 0f, 1f, 0f, 1f);
         pose.popMatrix();
     }
 
@@ -1036,18 +1056,26 @@ public class MapScreen extends Screen {
         double uiScale = mc.getWindow().getGuiScale();
         secondary.add(String.format(Locale.ROOT, "view: zoom=%.3f (dev=%.2f) ui=%d fps=%d",
                 zoom, mapZoomDevice(), (int) uiScale, mc.getFps()));
-        double wx = screenToWorldX(mouseX);
-        double wz = screenToWorldZ(mouseY);
-        secondary.add(String.format(Locale.ROOT, "hover: %.0f %.0f h=%d b=%d",
-                wx, wz, data.surfaceYAt((int) Math.round(wx), (int) Math.round(wz)),
-                data.biomeAt((int) Math.round(wx), (int) Math.round(wz))));
+        // Hover readout: the 3D view must ray-pick the terrain, the 2D math below only in 2D.
+        if (view3d) {
+            double[] hit = pickWorld3d(mouseX, mouseY);
+            secondary.add(hit == null ? "hover: -"
+                    : String.format(Locale.ROOT, "hover: %.0f %.0f h=%d b=%d",
+                            hit[0], hit[2], (int) Math.floor(hit[1]),
+                            data.biomeAt((int) Math.round(hit[0]), (int) Math.round(hit[2]))));
+        } else {
+            double wx = screenToWorldX(mouseX);
+            double wz = screenToWorldZ(mouseY);
+            secondary.add(String.format(Locale.ROOT, "hover: %.0f %.0f h=%d b=%d",
+                    wx, wz, data.surfaceYAt((int) Math.round(wx), (int) Math.round(wz)),
+                    data.biomeAt((int) Math.round(wx), (int) Math.round(wz))));
+        }
         secondary.add("labels: " + labelPanelState(data, mapZoomDevice()) + " / "
                 + (data.getBiomeLabelsFlat().length / 3) + " total");
         if (view3d) {
             primary.addAll(Gpu3DMap.debugLines());
-            int[] dbgEdges = data.isBiomeOverlay() ? data.getBiomeEdgeSnapshot() : null;
             primary.add("labels3d: " + labels3dDrawn + " / " + labels3dTotal);
-            primary.add("overlay: biome=" + (dbgEdges == null ? "off" : "on")
+            primary.add("overlay: biome=" + (data.isBiomeOverlay() ? "on" : "off")
                     + " rd=" + (data.isRenderDistanceOverlay() ? "on" : "off"));
             if (cam3d != null) {
                 primary.add(String.format(Locale.ROOT, "cam: t=(%.0f,%.0f,%.0f) y=%.2f p=%.2f d=%.0f",
@@ -1313,7 +1341,7 @@ public class MapScreen extends Screen {
     }
 
     private void pump3DTiles(MapData data) {
-        if (cam3d == null || !data.isTile2DMode()) return;
+        if (cam3d == null) return;
         double radiusWorld = Math.max(2048.0, Math.min(8192.0, cam3d.distance * 2.0));
         int pb = Math.max(1, data.getPixelBlocks());
         int radiusTiles = (int) Math.ceil(radiusWorld / (256.0 * pb));
@@ -2605,7 +2633,7 @@ public class MapScreen extends Screen {
         double my = e.y();
         int button = e.button();
         MapData data = MapData.INSTANCE;
-        if (!data.isOverworld()) return true;
+        if (!data.isMapDimension()) return true;
         if (MapData.INSTANCE.oversizePixels > 0) {
             OversizeBox box = oversizeBox();
             boolean hasSafe = data.oversizeSafePixelBlocks > 0;
@@ -2996,7 +3024,7 @@ public class MapScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mx, double my, double scrollX, double scrollY) {
-        if (!MapData.INSTANCE.isOverworld()) return true;
+        if (!MapData.INSTANCE.isMapDimension()) return true;
         if (startNotice) return true;
         if (scrollY == 0) return false;
         if (view3d && cam3d != null) {
