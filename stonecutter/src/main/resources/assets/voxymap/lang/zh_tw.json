@@ -258,5 +258,6 @@
   "voxymap.feedback.paste": "貼上",
   "voxymap.feedback.privacy": "只傳送你填寫的內容與下方勾選項；不上傳存檔、帳號或遙測資料。日誌可能含路徑/使用者名稱。",
   "voxymap.feedback.attachMods": "附帶模組列表",
-  "voxymap.about.feedback.recommended": "推薦"
+  "voxymap.about.feedback.recommended": "推薦",
+  "voxymap.ui.unsupported_dimension": "Voxy Map 只支援主世界、地獄和終界"
 }

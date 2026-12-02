@@ -258,5 +258,6 @@
   "voxymap.feedback.paste": "Pegar",
   "voxymap.feedback.privacy": "Solo se envían tu texto y las opciones marcadas abajo; no se suben mundos, cuenta ni telemetría. Los registros pueden contener rutas/nombres de usuario.",
   "voxymap.feedback.attachMods": "Adjuntar lista de mods",
-  "voxymap.about.feedback.recommended": "Recomendado"
+  "voxymap.about.feedback.recommended": "Recomendado",
+  "voxymap.ui.unsupported_dimension": "Voxy Map solo admite el Overworld, el Nether y el End"
 }

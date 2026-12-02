@@ -21,7 +21,7 @@ Voxy 的 RocksDB LOD 存储
 ```
 
 - 纯客户端；不加载区块、不生成地形，数据全部来自 Voxy 已经存下的 LOD。
-- 主世界专用；下界/末地不建图。
+- 主世界、下界、末地都建图（0.6.2 起）；其它维度（含模组维度）不建图。
 - Fabric 26.2 / 26.1.2 共用同一份 Stonecutter 源码；NeoForge 1.21.1 是同一批源码 + `compat/` 兼容层。
 
 ## 2. Voxy 数据读取
@@ -34,15 +34,18 @@ Voxy 的 RocksDB LOD 存储
 - **只读句柄是快照语义**：Voxy 之后写入的 section 看不到，必须 `closeDb()` 后重新 `openReadOnly`，并清空 `sourceEmpty` 负缓存与 section 索引（`VoxyTileSource.invalidateIndex()`）。地图打开期间会按扫描耗时自适应地周期性重扫（live 事件活跃时约 3 s 起，静默后 10 s / 30 s 兜底）。
 - **live 事件**：`VoxyLiveProbe` 用反射挂到 Voxy `WorldEngine` 的 section dirty 回调（Fabric 原生 Voxy 与 NeoForge 经 Roxy 都实测可用），把新 section 直接送进瓦片更新；反射目标不匹配时自动退回周期扫描，2D 仍能工作。
 - 合并规则（每列）：找最高非空气 `top`、最高非水固体 `solid`、`topFluid`；同层用 solid 补洞穴顶、粗层级在 `top<0` 时补全、`topY==31 && !topFluid` 视为地下（NO_TOP）；最终输出 packed long：`lvl<<48 | topFluid<<52 | (top+32768)<<24 | (floor+32768) | biomeId<<53`，哨兵 `NO_SOLID=-32768`、`NO_TOP=-32767`。
+- **下界走另一条路径（0.6.3）**：`DimensionRules.NETHER.skipCeiling` 为真时不用上面的逐段合并，改由 `NetherRoof` 做**整列**扫描——从 Y=127 往下丢方块，**连续 8 个世界方块空气**后结束丢弃、取下一个实心；整列不开腔时取 ≤127 的最高实心（屋顶）。因为判断依赖列上方的数据，按 LOD 层级自顶向下重放 section，并用每像素 2 个状态位跨段传递；同一 section 行的所有段先聚合成每像素掩码再扫描（地图比例 >1 时一个像素会跨两个段）。层级仍是"最细的有数据就用最细的"。实时段无法单独决定一列，因此下界的 live 更新只把覆盖的瓦片标记为需要重新取源。
 - 兼容层：`RocksBridge` 通过反射访问 Voxy 自带 jar-in-jar 的 rocksdbjni，避免 JPMS split-package；在 NeoForge 上通过 module layer 查找类。
 
 ## 3. 瓦片与磁盘缓存
 
 - 地图被切成 **256×256 地图像素** 的瓦片；每瓦片持有解码后的像素（packed long）、RGB、群系 ID 与一张 `DynamicTexture`（注册名 `voxymap:live_<tx>_<tz>_<textureHash>`）。换配色/群系覆盖只重建受影响瓦片的纹理。
-- 每存档一个缓存目录 `voxymap-cache/<storage 父目录名>/`：`tiles/*.vxt`（每瓦片压缩像素）、`source-index.bin`（section 索引）、`state.properties`（该世界的样式/叠加层/比例/缩放）。
+- 每存档 **每维度** 一个缓存目录 `voxymap-cache/<storage 父目录名>/`：`tiles/*.vxt`（每瓦片压缩像素）、`source-index.bin`（section 索引）、`state.properties`（该维度自己的样式/叠加层/比例/缩放）、`meta.properties`（该目录属于哪个 Voxy storage）。
 - 旧全局路径的 `map.vxm` / `color.vxc` 仍会在旧目录里识别，但统一瓦片路径不使用它们。
-- 缓存版本：`.vxt` = 18、快照 = 14、颜色缓存 = 21（三个版本号在 Fabric 26.2/26.1.2 与 NeoForge 1.21.1 必须一致），调色板 JSON `version` = 9；只有影响像素内容的改动才升版本。加载时校验地图比例，不一致即丢弃重建。
-- 回收：`cacheKeepCount` 按最近写入保留若干存档缓存；`diskCacheMaxMb` 限制单存档磁盘占用；内存侧有 `tileResidentCap`、2D 瓦片纹理预算 `gpuTextureBudgetMb` 与 3D 图集预算 `gpu3dTextureBudgetMb`（每瓦片 256 KiB，0.6.2 起分账）。
+- 缓存版本：`.vxt` = 22、快照 = 14、颜色缓存 = 21（三个版本号在 Fabric 26.2/26.1.2 与 NeoForge 1.21.1 必须一致），调色板 JSON `version` = 9；只有影响像素内容的改动才升版本。`.vxt` 头部还记录 LOD 上限与调色板版本（0.6.3 起），这两项变化也会让旧瓦片失效。加载时校验地图比例，不一致即丢弃重建。
+- 回收：`cacheKeepCount` 按**存档**保留（0.6.3 起）——一个存档的多个维度缓存是**一组**，同生共死；当前存档那一组永远不删。`diskCacheMaxMb` 限制**单目录**（即单维度）磁盘占用；内存侧有 `tileResidentCap`、2D 瓦片纹理预算 `gpuTextureBudgetMb` 与 3D 图集预算 `gpu3dTextureBudgetMb`（每瓦片 256 KiB，0.6.2 起分账）。
+- 分组靠缓存目录里的 `meta.properties`（`storage=<voxy storage 绝对路径>`）：它的祖父目录就是存档的 `<save>/voxy` 根，同一存档的各维度共享它。没有该文件的老目录按目录各自成组，仍按时间回收。
+- **液体 id 是每个维度各自的表**（0.6.3 修正）：Voxy 的 `id_mappings` 是每维度一份，block-state id 按遇到顺序分配——实测主世界 `minecraft:water` = 70/82-85/138-141，而下界那份表里**没有 water**。所以切维度必须丢掉已加载的 liquid id 集合重新扫（否则下界会把随机方块当水，或在下界登录后回主世界时海面变陆地）。
 
 ## 4. 2D 渲染与颜色管线
 
@@ -70,7 +73,7 @@ Voxy 的 RocksDB LOD 存储
 - 高级 3D 外观（`advanced3dRender`，默认开）：地形直接复用 2D 彩色贴图（含烘焙好的山影），只在其上叠加**逐格 AO** 与**侧面方向光 + 垂直渐变**；离屏 pass 与自定义复合四边形已删除（0.5.4 前的一次性能改动），磁盘/显存都只走同一份 atlas。
 - 体素地形（`gpuTerrainVoxel`，默认开，仅近景 step）：每格一个平面顶 + 相邻更低时的垂直侧墙；顶面按"等高 + 同 AO"贪心合并，侧墙按朝向给系数 西 0.92 / 北 0.90 / 东 0.74 / 南 0.76，底部再暗 18%；瓦片边界只画一侧裙边，已有侧墙覆盖处跳过，避免共面 z-fighting。
 - **侧墙压暗与整块亮度守恒（0.6.2）**：方向系数按落差衰减 `k = min(1, 落差/5)`（1~4 格的台阶不再按悬崖打光，5 格及以上保持原值），AO 与底边 18% 渐变不动；整块再乘一个亮度守恒增益 `min(1.12, 255/均值)`，把近景瓦片的平均亮度拉回贴图水平，同时保留 AO / 侧墙的相对对比。均值按"顶面面积 1 + 侧墙面积 = 落差"加权。
-- 程序化屏幕空间天空：按 pitch + FOV 求地平线 NDC，画两条渐变带（天空色 → 地平线色 → 下方色），无几何体、无深度写入；相机离地 3000 格起在 1000 格内淡出为黑天并关闭雾。
+- 程序化屏幕空间天空：按 pitch + FOV 求地平线 NDC，画两条渐变带（天空色 → 地平线色 → 下方色），无几何体、无深度写入；相机离地 3000 格起在 1000 格内淡出为黑天并关闭雾。**颜色按维度取**（0.6.2）：主世界蓝天、下界用下界的雾/天空色、末地纯黑，渐变形状与淡出逻辑三处完全一致。
 - 水平雾（blocks 样式）：终点固定为 `fogDistance3d`（默认 10000 格），起点随相机离地高度（约 2× 高度，最小 400），俯视 85° 附近平滑关闭；只取水平（XZ）距离，所以高度与俯仰不会加雾。
 - 版本适配：Fabric 26.1.2 的天空与雾只是**调用形状**不同（`RenderPipelines.BLOCK_SNIPPET` 取代 bind group layout、`CommandEncoder.mapBuffer` 取代 `GpuBuffer.map`、`pass.draw(firstVertex, vertexCount)` 的参数顺序与 26.2 相反），差异全部收在 `BlazeCompat`，三个平台观感一致。
 - 渲染距离带：贴地 +1.05 的黄色半透明三角带，64 段/边，每帧动态更新（混合、深度测试、不写深度）。
@@ -89,7 +92,8 @@ Voxy 的 RocksDB LOD 存储
 - 72 个配置项（配置屏显示的全集），6 个标签页：常规 / 地图绘制 / 数据与刷新 / 3D 视图 / 性能 / 调试，页内再分小节；每项有说明文字，支持开关、下拉、滑块（可拖动或输入数值）。`drawContours` 保留为"新世界的默认等高线开关"，不再出现在配置屏（改由左下角按钮按世界切换）。
 - 草稿模式：`取消` 丢弃、`应用` 保存不关闭、`完成` 保存并关闭、`重置` 恢复出厂默认。
 - 存储：Fabric 为 `config/voxymap-client.json`（平铺 key）；NeoForge 为 `config/voxymap-client.toml`（`ModConfigSpec`，分组 `ui/map/data/view3d/perf/debug`，另有一个对界面隐藏的 `legacy` 组保存旧键）。
-- 配置只决定**新世界**默认值；每个世界的样式、叠加层（群系边界 / 视距框 / 等高线）、地图比例、缩放（以及 3D 相机）存在该世界缓存目录的 `state.properties` 里。
+- 配置只决定**新世界**默认值；每个世界**每个维度**的样式、叠加层（群系边界 / 视距框 / 等高线）、地图比例、缩放（以及 3D 相机）存在该维度缓存目录的 `state.properties` 里，切维度会重新加载一份。
+- 路径轨迹（左下角「轨迹」按钮）是会话内工具、不落盘，并且**按维度各存一份**（0.6.3）：主世界/下界/末地的坐标互不相干，共用一条会在地图上拉出一道横跨地图的连线；切维度时 3D 轨迹几何按版本号重建。
 - 版本号标记：Fabric 存在 JSON 的 `configVersion`，NeoForge 存在 TOML 的 `[meta] configVersion`，语义与下面的规则一致。
 - **配置版本号规则**：`configVersion` 只在**需要重置所有用户配置**时递增（例如默认值整体改变、旧配置会与新逻辑冲突）。普通的默认值微调、新增配置项、说明文字和分组调整都不要递增；缺少新配置项时按默认值加载即可。递增会让所有用户已保存的配置被默认值覆盖一次，属于破坏性操作。
 
@@ -144,7 +148,7 @@ cd mod
 
 ## 10. 已知限制与排查
 
-- 仅主世界；下界/末地不建图。
+- 只建 主世界 / 下界 / 末地 三个维度；模组维度不建图（只显示提示）。
 - 群系按注册名 path 反查，多个模组存在同名群系时可能显示错误（概率低）。
 - 26.1.2 在 `skipWorldRender` 下关图曾偶发 NVIDIA 驱动崩溃，已由 keepalive（开图期间每秒放行 1 帧世界渲染）修复，见 `doc/notes/踩坑记录.md` §22.1；26.2 与 1.21.1 同样带这份保险。
 - Fabric **26.1.2 的程序化天空与水平雾自 2026-11-29 起已实现**（早期版本确实没有，旧记录已更正）：差异只是调用形状（`BLOCK_SNIPPET` 管线、`CommandEncoder.mapBuffer`、`pass.draw(firstVertex, vertexCount)`），见踩坑记录 §32.3；`:26.1-fabric` 实机自测（含俯仰截图）通过。
@@ -167,7 +171,7 @@ Voxy's RocksDB LOD storage
 ```
 
 - Client-side only; no chunk loading and no world generation — everything comes from the LOD data Voxy already stored.
-- Overworld only; the Nether/End are not mapped.
+- The Overworld, the Nether and the End are mapped (since 0.6.2); other dimensions (including modded ones) are not.
 - Fabric 26.2 / 26.1.2 share one Stonecutter source tree; NeoForge 1.21.1 is the same sources plus the `compat/` layer.
 
 ## 2. Reading Voxy's data
@@ -179,14 +183,17 @@ Voxy's RocksDB LOD storage
 - **A read-only handle is a snapshot**: sections written afterwards are invisible. The index must reopen the DB (`VoxyTileSource.invalidateIndex()`: close + `openReadOnly`) and clear the `sourceEmpty` negative cache; the map also rescans periodically (about every 3 s while live updates are flowing, falling back to 10 s / 30 s when quiet).
 - **Live updates**: `VoxyLiveProbe` attaches by reflection to Voxy's `WorldEngine` section-dirty callback (works with native Fabric Voxy *and* the Roxy bridge on NeoForge). If the reflection targets don't match, it silently falls back to periodic scanning.
 - Merge rule per column: highest non-air `top`, highest non-water `solid`, `topFluid`; same-level `solid` completes cave ceilings, coarser levels fill when `top<0`, `topY==31 && !topFluid` is treated as underground (NO_TOP). Output packed long: `lvl<<48 | topFluid<<52 | (top+32768)<<24 | (floor+32768) | biomeId<<53`, sentinels `NO_SOLID=-32768`, `NO_TOP=-32767`.
+- **The Nether takes a different path (0.6.3)**: when `DimensionRules.NETHER.skipCeiling` is set, the per-section merge above is replaced by `NetherRoof`, a **whole-column** scan - discard solids from Y=127 downward, end the discard phase at **8 consecutive air world blocks**, take the next solid; a column that never opens up reports its highest solid at or below Y=127 (the roof). Because the decision depends on the stack above a section, sections are replayed top-down per LOD level with a two-bit per-pixel state; all sections of one section row are aggregated into a per-pixel mask before the scan runs (at map scale > 1 a pixel can straddle two sections). Levels still follow "finest with data wins". A live section cannot decide a column on its own, so Nether live updates only mark the covered tiles for a source re-fill.
 
 ## 3. Tiles and disk cache
 
 - The map is split into **256×256-pixel tiles**. Each tile keeps its decoded packed pixels, RGB, biome IDs and one `DynamicTexture` (registered as `voxymap:live_<tx>_<tz>_<textureHash>`); a palette/overlay change only rebuilds the affected textures.
-- One cache directory per world: `voxymap-cache/<storage parent>/` with `tiles/*.vxt` (compressed pixels per tile), `source-index.bin` (section index) and `state.properties` (that world's style, overlays, map scale and zoom).
+- One cache directory **per world and dimension**: `voxymap-cache/<storage parent>/` with `tiles/*.vxt` (compressed pixels per tile), `source-index.bin` (section index), `state.properties` (that dimension's own style, overlays, map scale and zoom) and `meta.properties` (which Voxy storage the directory belongs to).
 - Legacy `map.vxm` / `color.vxc` files are still recognised in old directories but are not used by the unified tile path.
-- Cache versions: `.vxt` = 18, snapshot = 14 and colour cache = 21 (identical on every loader), palette JSON `version` = 9; only changes that affect pixel content bump them. Loading validates the map scale and discards mismatching caches.
-- Eviction: `cacheKeepCount` (keep the N most recently written world caches), `diskCacheMaxMb` (per-world disk cap), `tileResidentCap`, the 2D tile-texture budget `gpuTextureBudgetMb` and the separate 3D atlas budget `gpu3dTextureBudgetMb` (256 KiB per tile; split in 0.6.2) in memory.
+- Cache versions: `.vxt` = 22, snapshot = 14 and colour cache = 21 (identical on every loader), palette JSON `version` = 9; only changes that affect pixel content bump them. Since 0.6.3 the `.vxt` header also records the LOD cap and the palette version, so changing either invalidates old tiles too. Loading validates the map scale and discards mismatching caches.
+- Eviction: `cacheKeepCount` keeps the N most recently written **saves** (since 0.6.3): the dimension caches of one save form a group that is kept or deleted as a whole, and the save being played is never deleted. `diskCacheMaxMb` is a **per-directory** (per-dimension) disk cap. In memory: `tileResidentCap`, the 2D tile-texture budget `gpuTextureBudgetMb` and the separate 3D atlas budget `gpu3dTextureBudgetMb` (256 KiB per tile; split in 0.6.2).
+- Grouping uses `meta.properties` (`storage=<absolute Voxy storage path>`): its grandparent is the save's `<save>/voxy` root, shared by every dimension of that save. Directories without the file (pre-0.6.3) are their own group and are still pruned by age.
+- **Liquid ids are per dimension** (fixed in 0.6.3): Voxy's `id_mappings` is one table per dimension and block-state ids are assigned in encounter order — measured on a real save, the overworld maps `minecraft:water` to 70/82-85/138-141 while the nether table has **no** water entry at all. Changing dimension must therefore drop the loaded set and rescan, otherwise the nether treats random blocks as water, or logging in inside the nether leaves the overworld's oceans dry.
 
 ## 4. 2D rendering and the colour pipeline
 
@@ -233,7 +240,8 @@ Voxy's RocksDB LOD storage
 - 71 options across six tabs: General / Map / Map data / 3D View / Perf / Debug, split into sections inside each tab, each with a description; toggles, dropdowns and sliders (drag or type a value). `drawContours` remains only as the "default contour toggle for new worlds" and is no longer listed on the config screen (the bottom-left button switches it per world).
 - Draft mode: `Cancel` discards, `Apply` saves without closing, `Done` saves and closes, `Reset` restores factory defaults.
 - Storage: Fabric writes `config/voxymap-client.json` (flat keys); NeoForge writes `config/voxymap-client.toml` via `ModConfigSpec` (groups `ui/map/data/view3d/perf/debug`, plus a hidden `legacy` group holding retired keys).
-- The config only sets defaults for **new worlds**; each world's style, overlays (biome borders / render-distance box / contours), map scale, zoom (and 3D camera) live in that world's `state.properties`.
+- The config only sets defaults for **new worlds**; each world's **each dimension's** style, overlays (biome borders / render-distance box / contours), map scale, zoom (and 3D camera) live in that dimension's `state.properties`, which is reloaded on a dimension change.
+- The path trail (bottom-left *track* button) is a session-only tool and never written to disk. Since 0.6.3 it keeps **one track per dimension**: overworld/nether/end coordinates are unrelated, so a single shared path would draw a line across the whole map after a portal trip. The 3D geometry is rebuilt from the new track when the dimension changes.
 - Version marker: `configVersion` in the Fabric JSON and in the NeoForge TOML's `[meta]` group, with the rule below.
 - **Config version rule**: bump `configVersion` only when **every user's config must be reset** (for example a wholesale default change or an old config that conflicts with new logic). Do not bump it for ordinary default tweaks, new options, description edits or section reordering; load missing options with their defaults instead. A bump overwrites every user's saved settings with defaults once and is a destructive operation.
 
@@ -286,10 +294,14 @@ cd mod
 
 ## 10. Known limitations and troubleshooting
 
-- Overworld only; the Nether/End are not mapped.
+- Only the Overworld, the Nether and the End are mapped; modded dimensions are not (a hint is shown instead).
 - Biomes are resolved by registry path, so identically named biomes from different mods may collide (unlikely).
 - Fabric 26.1.2 has a rare, not-yet-reproducible NVIDIA driver crash when closing the map with `skipWorldRender` enabled; 26.2 is not affected.
 - Fabric **26.1.2 gained the procedural sky and horizontal fog on 2026-11-29** (earlier builds did not have them; the old note is corrected): only the call shapes differ (`BLOCK_SNIPPET` pipeline, `CommandEncoder.mapBuffer`, reversed `pass.draw(firstVertex, vertexCount)`), see the pitfalls document §32.3; the `:26.1-fabric` in-game self-test with a tilted 3D screenshot passes.
 - 3D far-depth precision: Fabric uses a private D32F attachment; NeoForge 1.21.1 uses the main target's 24-bit fixed-point depth. If far terrain ever z-fights, raise the near plane or move the pass to a private D32F target.
 - Black map edges mean Voxy has no data there yet (most common without SeedGen) — not a rendering error. If the data changed but the map looks old, press **Refresh**.
+
+
+
+
 

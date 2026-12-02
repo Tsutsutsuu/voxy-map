@@ -2,7 +2,11 @@ package com.voxymap;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
+
+import java.util.HashMap;
+import java.util.Map;
 
 /**
  * Session-only recording of the player's path, drawn as a map overlay.
@@ -12,8 +16,14 @@ import net.minecraft.world.level.Level;
  * the client tick rather than from the map screen, because the map is normally closed while the
  * player is actually moving — the path has to keep growing in the background.</p>
  *
- * <p>Storage is three primitive arrays with a hard cap: a long session must not grow the heap, and
- * the 3D geometry is rebuilt from these arrays whenever {@link #version()} changes.</p>
+ * <p>One track per dimension. The map draws the Nether and the End too, and their coordinates are
+ * unrelated to the overworld's, so a single shared path would stretch one long segment across the
+ * overworld map after every portal trip. Each dimension keeps its own samples, and the accessors
+ * below always answer for the dimension the client is in, which is also the dimension the map
+ * screen is showing. Tracks live in memory only and disappear with the process.</p>
+ *
+ * <p>Storage is three primitive arrays per track with a hard cap: a long session must not grow the
+ * heap, and the 3D geometry is rebuilt from these arrays whenever {@link #version()} changes.</p>
  */
 public final class TrackOverlay {
     /**
@@ -29,26 +39,34 @@ public final class TrackOverlay {
     /** A single-tick move longer than this is a teleport / respawn, not walking. */
     private static final double TELEPORT_BLOCKS = 64.0;
 
-    private static final int[] XS = new int[MAX_POINTS];
-    private static final int[] ZS = new int[MAX_POINTS];
-    /**
-     * The player's own Y at the sample, not the terrain surface: a flying player's path has to
-     * float, and a path walked through a cave must not be lifted onto the mountain above it.
-     */
-    private static final int[] YS = new int[MAX_POINTS];
-    /** True when the sample starts a new segment (first point, dimension change, teleport). */
-    private static final boolean[] SEGMENT_START = new boolean[MAX_POINTS];
+    /** One dimension's path. Arrays are preallocated: a long session must not grow the heap. */
+    private static final class Track {
+        final int[] xs = new int[MAX_POINTS];
+        final int[] zs = new int[MAX_POINTS];
+        /**
+         * The player's own Y at the sample, not the terrain surface: a flying player's path has to
+         * float, and a path walked through a cave must not be lifted onto the mountain above it.
+         */
+        final int[] ys = new int[MAX_POINTS];
+        /** True when the sample starts a new segment (first point, dimension return, teleport). */
+        final boolean[] segmentStart = new boolean[MAX_POINTS];
+        int count;
+        long lastSampleMs;
+        double lastX;
+        double lastZ;
+        /** Set when this dimension becomes active again: the next sample must not connect. */
+        boolean needsSegment;
+    }
 
     private static boolean enabled;
-    private static int count;
     /** Bumped on every change; the 3D renderer rebuilds its buffers on a version change. */
     private static volatile int version = 1;
-    private static long lastSampleMs;
-    private static Object lastLevel;
     /** Save/server identity ({@code sp:<level name>} / {@code mp:<address>}); a change clears. */
     private static String lastWorld;
-    private static double lastX;
-    private static double lastZ;
+    private static final Map<ResourceKey<Level>, Track> TRACKS = new HashMap<>();
+    /** Level the accessors currently answer for; re-checked cheaply on every read. */
+    private static Level activeLevel;
+    private static Track activeTrack;
 
     private TrackOverlay() {
     }
@@ -62,24 +80,29 @@ public final class TrackOverlay {
     }
 
     public static int count() {
-        return count;
+        Track t = active();
+        return t == null ? 0 : t.count;
     }
 
     public static int x(int i) {
-        return XS[i];
+        Track t = active();
+        return t == null ? 0 : t.xs[i];
     }
 
     public static int z(int i) {
-        return ZS[i];
+        Track t = active();
+        return t == null ? 0 : t.zs[i];
     }
 
     /** Player Y (feet) at sample {@code i}; the 3D overlay places the ribbon at this height. */
     public static int y(int i) {
-        return YS[i];
+        Track t = active();
+        return t == null ? 0 : t.ys[i];
     }
 
     public static boolean startsSegment(int i) {
-        return SEGMENT_START[i];
+        Track t = active();
+        return t == null || t.segmentStart[i];
     }
 
     /**
@@ -88,7 +111,8 @@ public final class TrackOverlay {
      * the trail look washed out, which is the part you actually want to read.
      */
     public static int alphaAt(int i) {
-        int n = count;
+        Track t = active();
+        int n = t == null ? 0 : t.count;
         if (n <= 1) return 0xFF;
         int fade = Math.min(n - 1, Math.max(16, n / 8));
         if (i >= fade) return 0xFF;
@@ -109,10 +133,11 @@ public final class TrackOverlay {
         clear();
     }
 
+    /** Throws away every dimension's path: a new save, or the overlay being switched off. */
     public static synchronized void clear() {
-        count = 0;
-        lastSampleMs = 0L;
-        lastLevel = null;
+        if (!TRACKS.isEmpty()) TRACKS.clear();
+        activeLevel = null;
+        activeTrack = null;
         version++;
     }
 
@@ -124,8 +149,8 @@ public final class TrackOverlay {
         Level level = mc.level;
         if (player == null || level == null) return;
         // A different save/server means the recorded coordinates belong to another world: clear
-        // instead of drawing the old path over the new map. Switching dimension does NOT change
-        // this identity, so a Nether trip keeps the overworld path.
+        // instead of drawing the old path over the new map. A dimension change is NOT a new world:
+        // each dimension keeps its own track (see the class comment).
         String world = worldSignature(mc);
         if (lastWorld == null) {
             lastWorld = world;
@@ -133,48 +158,73 @@ public final class TrackOverlay {
             lastWorld = world;
             clear();
         }
-        // Overworld only, matching the map itself: the map has no Nether/End rendering, so a track
-        // recorded there would otherwise be drawn over the overworld map at raw XZ coordinates.
-        if (level.dimension() != Level.OVERWORLD) return;
+        // The map only draws the vanilla three dimensions, so a track recorded anywhere else could
+        // never be shown; do not spend samples on it.
+        if (!MapData.isMapDimension(level)) return;
+        Track t = trackFor(level);
+        if (t == null) return;
 
         long now = System.currentTimeMillis();
         double x = player.getX();
         double z = player.getZ();
         double y = player.getY();
 
-        boolean newLevel = level != lastLevel;
-        boolean first = count == 0;
-        double dx = x - lastX;
-        double dz = z - lastZ;
-        double moved = Math.hypot(dx, dz);
-        boolean teleported = !newLevel && !first && moved > TELEPORT_BLOCKS;
+        boolean first = t.count == 0;
+        double moved = first ? 0.0 : Math.hypot(x - t.lastX, z - t.lastZ);
+        boolean teleported = !first && moved > TELEPORT_BLOCKS;
 
-        if (!first && !newLevel && !teleported
-                && moved < MIN_STEP_BLOCKS && now - lastSampleMs < MAX_GAP_MS) {
+        if (!first && !teleported
+                && moved < MIN_STEP_BLOCKS && now - t.lastSampleMs < MAX_GAP_MS) {
             return;
         }
 
-        push(x, y, z, first || newLevel || teleported);
-        lastLevel = level;
-        lastX = x;
-        lastZ = z;
-        lastSampleMs = now;
+        push(t, x, y, z, first || t.needsSegment || teleported);
+        t.lastX = x;
+        t.lastZ = z;
+        t.lastSampleMs = now;
     }
 
-    private static void push(double x, double y, double z, boolean segmentStart) {
-        if (count >= MAX_POINTS) {
+    private static void push(Track t, double x, double y, double z, boolean segmentStart) {
+        if (t.count >= MAX_POINTS) {
             // Uniform downsampling instead of dropping the oldest half: keep every second sample, so
             // the path keeps covering the whole recorded period at half the resolution. Dropping
             // the old half would silently forget everything before some point in time; thinning
             // just gets progressively coarser (2 blocks -> 4 -> 8 ...).
-            compactHalf();
+            compactHalf(t);
         }
-        XS[count] = (int) Math.floor(x);
-        YS[count] = (int) Math.floor(y);
-        ZS[count] = (int) Math.floor(z);
-        SEGMENT_START[count] = segmentStart;
-        count++;
+        t.xs[t.count] = (int) Math.floor(x);
+        t.ys[t.count] = (int) Math.floor(y);
+        t.zs[t.count] = (int) Math.floor(z);
+        t.segmentStart[t.count] = segmentStart;
+        t.needsSegment = false;
+        t.count++;
         version++;
+    }
+
+    /**
+     * Track of the dimension the client is in, creating it on first use and re-pointing the
+     * accessors when the dimension changes. Cheap enough to call from every read: the level
+     * reference only changes on a dimension switch or a world change.
+     */
+    private static Track trackFor(Level level) {
+        if (level != activeLevel) {
+            activeLevel = level;
+            activeTrack = level == null ? null : TRACKS.computeIfAbsent(level.dimension(), k -> new Track());
+            // whatever the 3D renderer built belongs to the previous dimension now
+            version++;
+            if (activeTrack != null && activeTrack.count > 0) {
+                // coming back to a dimension: start a new segment instead of a line from the last
+                // sample (which may be an hour old and far away)
+                activeTrack.needsSegment = true;
+            }
+        }
+        return activeTrack;
+    }
+
+    /** The active dimension's track, or null when no level is loaded. */
+    private static Track active() {
+        Level level = Minecraft.getInstance().level;
+        return level == null ? null : trackFor(level);
     }
 
     /**
@@ -191,18 +241,19 @@ public final class TrackOverlay {
         return server == null ? "mp:" : "mp:" + server.ip;
     }
 
-    /** Keeps every second sample (and any segment boundary it would have dropped). */    private static void compactHalf() {
+    /** Keeps every second sample (and any segment boundary it would have dropped). */
+    private static void compactHalf(Track t) {
         int kept = 0;
-        for (int i = 0; i < count; i += 2) {
-            boolean start = SEGMENT_START[i] || (i > 0 && SEGMENT_START[i - 1]);
-            XS[kept] = XS[i];
-            YS[kept] = YS[i];
-            ZS[kept] = ZS[i];
-            SEGMENT_START[kept] = start;
+        for (int i = 0; i < t.count; i += 2) {
+            boolean start = t.segmentStart[i] || (i > 0 && t.segmentStart[i - 1]);
+            t.xs[kept] = t.xs[i];
+            t.ys[kept] = t.ys[i];
+            t.zs[kept] = t.zs[i];
+            t.segmentStart[kept] = start;
             kept++;
         }
-        count = kept;
+        t.count = kept;
         // the first surviving sample always starts a segment
-        SEGMENT_START[0] = true;
+        t.segmentStart[0] = true;
     }
 }

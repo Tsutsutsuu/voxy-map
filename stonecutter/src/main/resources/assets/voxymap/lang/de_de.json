@@ -258,5 +258,6 @@
   "voxymap.feedback.paste": "Einfügen",
   "voxymap.feedback.privacy": "Gesendet werden nur dein Text und die unten angehakten Optionen – keine Welten, Kontodaten oder Telemetrie. Logs können Pfade/Benutzernamen enthalten.",
   "voxymap.feedback.attachMods": "Mod-Liste anhängen",
-  "voxymap.about.feedback.recommended": "Empfohlen"
+  "voxymap.about.feedback.recommended": "Empfohlen",
+  "voxymap.ui.unsupported_dimension": "Voxy Map unterstützt nur die Oberwelt, den Nether und das Ende"
 }

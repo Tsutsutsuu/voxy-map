@@ -258,5 +258,6 @@
   "voxymap.feedback.paste": "Вставить",
   "voxymap.feedback.privacy": "Отправляются только ваш текст и отмеченные ниже пункты — без миров, аккаунта и телеметрии. В журнале могут быть пути и имена пользователей.",
   "voxymap.feedback.attachMods": "Приложить список модов",
-  "voxymap.about.feedback.recommended": "Рекомендуется"
+  "voxymap.about.feedback.recommended": "Рекомендуется",
+  "voxymap.ui.unsupported_dimension": "Voxy Map поддерживает только Верхний мир, Нижний мир и Край"
 }

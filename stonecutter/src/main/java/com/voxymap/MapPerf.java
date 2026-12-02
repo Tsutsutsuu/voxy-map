@@ -24,6 +24,13 @@ public final class MapPerf {
     public volatile int lastVisibleTiles;
     public volatile int lastResidentTiles;
 
+    /**
+     * "Tile entered the viewport -> first frame it was actually drawn" histogram. Lives in its own
+     * class so it cannot depend on {@link #INSTANCE} initialization order (a field initializer here
+     * that read a later static array crashed the game once).
+     */
+    public final TileLatency tileLatency = new TileLatency();
+
     // tile pipeline
     public final LongAdder tileObjects = new LongAdder();
     public final LongAdder cacheHits = new LongAdder();
@@ -143,6 +150,8 @@ public final class MapPerf {
                     debugFallbackPixels.sum(), debugSlot0Pixels.sum(),
                     liveSections.sum(), liveClosedSkipped.sum(), resyncs.sum(),
                     tileObjects.sum()));
+            String latency = tileLatency.summary();
+            if (latency != null) out.add(latency);
         }
         if (meshBuilds.sum() > 0 || colorFrameBuilds.sum() > 0 || rasterFrames.sum() > 0) {
             out.add(String.format(Locale.ROOT,

@@ -258,5 +258,6 @@
   "voxymap.feedback.paste": "粘贴",
   "voxymap.feedback.privacy": "只发送你填写的内容和下方勾选项；不上传存档、账号或遥测数据。日志可能含路径/用户名。",
   "voxymap.feedback.attachMods": "附带模组列表",
-  "voxymap.about.feedback.recommended": "推荐"
+  "voxymap.about.feedback.recommended": "推荐",
+  "voxymap.ui.unsupported_dimension": "Voxy Map 只支持主世界、下界和末地"
 }

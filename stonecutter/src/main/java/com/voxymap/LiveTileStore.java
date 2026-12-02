@@ -63,8 +63,21 @@ public final class LiveTileStore {
      * 17: source decoding is now gated on the mapping scan, so a tile can no longer be decoded with
      * the empty surface-class table and saved with grey FALLBACK slots. v16 files may contain such
      * slots (they can never be recoloured away), so they have to be rebuilt once.
+     * 18: 0.6.2 dimension support.
+     * 19: liquid ids are per dimension (Voxy assigns block-state ids per store, and the nether store
+     * has no water entry at all). Tiles decoded while the previous dimension's id set was still
+     * loaded — every nether/end tile of 0.6.2, plus overworld tiles from a session that started in
+     * another dimension — have the wrong water surface, so they must be rebuilt once.
+     * 20: the Nether surface rule changed (roof discard until a run of consecutive air blocks,
+     * whole column scan instead of a per-section heuristic), so every caved-in / roof-height pixel
+     * of the Nether has to be rebuilt. The overworld output is unchanged, but the version is shared.
+     * 21: that air-run threshold was raised from 3 to 8 blocks, which moves many Nether surfaces, so
+     * the v20 tiles have to be rebuilt once more.
+     * 22: the tile header now records the LOD cap and the palette version, because both change what a
+     * cached pixel means (which section levels cover the tile / what the packed slot means). Tiles
+     * written before those fields existed have to be rebuilt once.
      */
-    private static final int CACHE_VERSION = 18;
+    private static final int CACHE_VERSION = 22;
     private static final ExecutorService CACHE_IO = Executors.newFixedThreadPool(2, r -> {
         Thread t = new Thread(r, "voxymap-tile-cache");
         t.setDaemon(true);
@@ -103,6 +116,12 @@ public final class LiveTileStore {
         volatile boolean forceSourceReplace;
         /** section-key fingerprint of the source index when this tile was last filled. */
         volatile long sourceKeySig;
+        /** first frame the draw loop asked for this tile (viewport latency measurement). */
+        volatile long seenMs;
+        /** first frame this tile produced a texture, i.e. actually appeared. */
+        volatile long drawnMs;
+        /** this colour pass had to clamp its 8px neighbour halo (seam needs a recolour). */
+        volatile boolean haloMissing;
         /** true when this tile came from the complete .vxt cache (skip resync source scans) */
         volatile boolean fromCache;
         /** decoded pixels contain at least one unknown (FALLBACK slot 0) surface class. */
@@ -145,9 +164,16 @@ public final class LiveTileStore {
 
         /** Releases only the GPU texture; pixels/rgb stay available for a cheap re-upload. */
         void releaseGpu() {
+            Minecraft mc = Minecraft.getInstance();
+            if (!mc.isSameThread()) {
+                // dispose() can arrive on the map-data worker (world/dimension change with the map
+                // still open); GL texture teardown has to happen on the render thread.
+                mc.execute(this::releaseGpu);
+                return;
+            }
             try {
                 if (dynamic != null) dynamic.close();
-                if (texture != null) Minecraft.getInstance().getTextureManager().release(texture);
+                if (texture != null) mc.getTextureManager().release(texture);
             } catch (Throwable ignored) {
             }
             texture = null;
@@ -164,6 +190,9 @@ public final class LiveTileStore {
     private final long minWX, minWZ;
     private final int pixelBlocks;
     private final Path cacheDir;
+    /** Process-wide store serial; see {@link #identity()}. */
+    private static final AtomicInteger STORE_SERIAL = new AtomicInteger();
+    private final int identity = STORE_SERIAL.incrementAndGet();
     private volatile long diskStatsAt;
     private volatile long diskStatsBytes;
     private volatile int diskStatsFiles;
@@ -202,10 +231,37 @@ public final class LiveTileStore {
     private final Set<Long> sourceEmpty = ConcurrentHashMap.newKeySet();
     /** upper bound on concurrent source tile loads (keeps the cold-start queue short). */
     private static final int MAX_CONCURRENT_SOURCE_LOADS = 48;
-    /** tiles waiting for a free source slot, drained in insertion (centre-out) order. */
-    private final java.util.LinkedHashSet<Long> sourceBacklog = new java.util.LinkedHashSet<>();
+    /** Centre the backlog is ordered by, as tile indices (updated from the viewport hint). */
+    private volatile int backlogCenterTx;
+    private volatile int backlogCenterTz;
+    /**
+     * Tiles waiting for a free source slot, ordered by distance to the viewport centre.
+     *
+     * <p>This used to be a {@link java.util.LinkedHashSet} drained in submission order: after a pan
+     * the previous viewport's tiles were still decoded before the ones on screen, which is what made
+     * some visible tiles appear much later than their neighbours. The comparator reads the volatile
+     * centre, so a pan only needs a rebuild ({@link #reprioritizeViewport}), not a cancel.</p>
+     */
+    private final java.util.PriorityQueue<Long> sourceBacklog =
+            new java.util.PriorityQueue<>((a, b) -> Long.compare(backlogDistance(a), backlogDistance(b)));
     /** tiles sitting in {@link #sourceBacklog} (so getOrCreateSeed does not re-submit them). */
     private final Set<Long> sourceQueued = ConcurrentHashMap.newKeySet();
+    /**
+     * Transient source-decode failures. A null result used to blacklist the tile for up to a full
+     * rescan (2 minutes), even when it came from a reopened DB or an index that had not caught up
+     * yet; now the first attempts retry with a short backoff.
+     */
+    private final java.util.concurrent.ConcurrentHashMap<Long, Integer> sourceAttempts =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.concurrent.ConcurrentHashMap<Long, Long> sourceRetryAt =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private static final int MAX_SOURCE_ATTEMPTS = 4;
+    /**
+     * Upper bound on queued source decodes. At the minimum map zoom a pb=1 viewport spans ~20k
+     * tiles; queueing all of them turned a 36 s session into ~100 s of work. Beyond the cap the
+     * farthest quarter is dropped (they are re-requested when they come back into view).
+     */
+    private static final int MAX_SOURCE_BACKLOG = 4096;
     private final AtomicInteger resetGeneration = new AtomicInteger();
     private final AtomicInteger sourceEpoch = new AtomicInteger();
     private final AtomicInteger cacheEpoch = new AtomicInteger();
@@ -343,6 +399,18 @@ public final class LiveTileStore {
         return pixelBlocks;
     }
 
+    /**
+     * Serial of this store instance, unique within the process.
+     *
+     * <p>The 3D mesh stamp is derived from per-tile versions, which restart at the same values in a
+     * fresh store while the mesh keys (tile coordinates) stay the same: switching dimension would
+     * otherwise let a mesh built from the previous dimension's pixels pass the "stamp unchanged"
+     * check. Including this serial makes every store's meshes distinct.</p>
+     */
+    public int identity() {
+        return identity;
+    }
+
     /** Snapshot of all loaded tile pixels, used for tile-native biome overlay/labels/export. */
     public MapData.Snapshot buildSnapshot(java.util.Map<Integer, String> biomeNames) {
         if (!hasBounds()) return null;
@@ -369,6 +437,65 @@ public final class LiveTileStore {
                 biomeNames == null ? java.util.Map.of() : biomeNames, System.nanoTime());
     }
 
+    /**
+     * Whole-store biome map at a coarse, world-aligned resolution, for stable biome label anchors.
+     *
+     * <p>Labels must not move while the camera pans. The viewport fallback cannot guarantee that: a
+     * biome region cut by the snapshot edge is treated as bordering there, and the "farthest from the
+     * border" anchor then depends on where the viewport happened to clip. A full-resolution snapshot
+     * of a real store is far too large for the label budget (a 13000x13000 map is 93 Mpx), so this
+     * samples every {@code stride} blocks on a grid anchored to world coordinates: the same stored
+     * data always yields the same anchors, and panning without new data does not rebuild at all.</p>
+     *
+     * @param strideBlocks blocks per coarse pixel, or 0 to pick the coarsest grid that fits the budget
+     */
+    public MapData.Snapshot buildCoarseBiomeSnapshot(int strideBlocks,
+                                                     java.util.Map<Integer, String> biomeNames) {
+        if (!hasBounds()) return null;
+        int minTx = minTileX(), maxTx = maxTileX(), minTz = minTileZ(), maxTz = maxTileZ();
+        long wx1 = tileMinWX(maxTx) + TILE_PIXELS;
+        long wz1 = tileMinWZ(maxTz) + TILE_PIXELS;
+        long wxStart = tileMinWX(minTx), wzStart = tileMinWZ(minTz);
+        int stride = strideBlocks > 0 ? Math.min(64, strideBlocks) : 0;
+        int w = 0, h = 0;
+        long originX = 0, originZ = 0;
+        for (int candidate : (stride > 0 ? new int[]{stride} : new int[]{4, 8, 16, 32, 64})) {
+            long ox = Math.floorDiv(wxStart, candidate) * (long) candidate;
+            long oz = Math.floorDiv(wzStart, candidate) * (long) candidate;
+            int cw = (int) ((wx1 - ox + candidate - 1) / candidate);
+            int ch = (int) ((wz1 - oz + candidate - 1) / candidate);
+            if (cw > 0 && ch > 0 && cw <= 4096 && ch <= 4096 && (long) cw * ch <= 2_000_000L) {
+                stride = candidate;
+                originX = ox;
+                originZ = oz;
+                w = cw;
+                h = ch;
+                break;
+            }
+            if (stride > 0) break;
+        }
+        if (stride <= 0 || w <= 0 || h <= 0) return null;
+        long[] pixels = new long[w * h];
+        java.util.Arrays.fill(pixels, VoxyMerge.LONG_EMPTY);
+        for (int cz = 0; cz < h; cz++) {
+            long wz = originZ + (long) cz * stride + stride / 2;
+            int tz = (int) Math.floorDiv(wz, TILE_PIXELS);
+            int lz = (int) (wz - (long) tz * TILE_PIXELS);
+            for (int cx = 0; cx < w; cx++) {
+                long wx = originX + (long) cx * stride + stride / 2;
+                int tx = (int) Math.floorDiv(wx, TILE_PIXELS);
+                LiveTile tile = tiles.get(key(tx, tz));
+                if (tile == null || tile.pixels == null) continue;
+                int lx = (int) (wx - (long) tx * TILE_PIXELS);
+                long packed = tile.pixels[lz * TILE_PIXELS + lx];
+                if (packed == VoxyMerge.LONG_EMPTY || packed == VoxyMerge.EMPTY_COLUMN) continue;
+                // only the biome id matters for label placement
+                pixels[cz * w + cx] = packed & (0x1FFL << 53);
+            }
+        }
+        return new MapData.Snapshot(pixels, w, h, originX, originZ, stride,
+                biomeNames == null ? java.util.Map.of() : biomeNames, System.nanoTime());
+    }
     /** Snapshot of a viewport-sized map-pixel rectangle (used by the 2D biome overlay). */
     public MapData.Snapshot buildSnapshotRegion(int centerPxX, int centerPzX, int halfW, int halfH,
                                                 java.util.Map<Integer, String> biomeNames) {
@@ -458,6 +585,8 @@ public final class LiveTileStore {
         seedTileCount.set(0);
         liveOnlyTileCount.set(0);
         sourceEmpty.clear();
+        sourceAttempts.clear();
+        sourceRetryAt.clear();
         seedPending.clear();
         sourcePending.clear();
         synchronized (sourceBacklog) {
@@ -606,7 +735,11 @@ public final class LiveTileStore {
                 t.coloredVersion = -1;
                 t.colorEpoch++;
                 t.colorDirtySinceMs = System.currentTimeMillis();
-                if (t.colorRetryAtMs == 0L) {
+                if (t.haloMissing) {
+                    // Its seam was computed from a clamped halo: re-colour on the next frame, the
+                    // throttled delay (300 ms .. 10 s) is what made the seam linger visibly.
+                    t.colorRetryAtMs = 0L;
+                } else if (t.colorRetryAtMs == 0L) {
                     t.colorRetryAtMs = t.colorDirtySinceMs + liveRepaintDelayMs();
                 }
                 // Do not clear colorPending: a job is already in flight. Clearing it queued another
@@ -787,6 +920,8 @@ public final class LiveTileStore {
         sourceEpoch.incrementAndGet();
         sourcePending.clear();
         sourceEmpty.clear();
+        sourceAttempts.clear();
+        sourceRetryAt.clear();
         VoxyTileSource src = source;
         if (src != null) src.invalidateIndex();
     }
@@ -869,6 +1004,8 @@ public final class LiveTileStore {
         }
         if (marked > 0) {
             sourceEmpty.clear();
+        sourceAttempts.clear();
+        sourceRetryAt.clear();
             MapPerf.INSTANCE.fallbackReloads.increment();
         }
     }
@@ -895,6 +1032,40 @@ public final class LiveTileStore {
         // data now (new world / SeedGen). Dropping them is cheap and lets the next visible frame
         // re-probe instead of freezing the map edge.
         sourceEmpty.clear();
+        sourceAttempts.clear();
+        sourceRetryAt.clear();
+    }
+
+    /**
+     * Marks the resident tiles a section covers for a source re-fill. Used for the Nether, where a
+     * live section cannot be applied to pixels on its own (the roof rule needs the whole column).
+     */
+    private void markSectionTilesForRefresh(long sectionKey) {
+        int lvl = (int) ((sectionKey >>> 60) & 0xF);
+        int scale = 1 << lvl;
+        int sx = (int) ((sectionKey << 36) >> 40);
+        int sz = (int) ((sectionKey << 12) >> 40);
+        long wx0 = (long) sx * 32 * scale;
+        long wz0 = (long) sz * 32 * scale;
+        int px0 = (int) Math.floorDiv(wx0 - minWX, pixelBlocks);
+        int px1 = (int) Math.floorDiv(wx0 + 32L * scale - 1 - minWX, pixelBlocks);
+        int pz0 = (int) Math.floorDiv(wz0 - minWZ, pixelBlocks);
+        int pz1 = (int) Math.floorDiv(wz0 + 32L * scale - 1 - minWZ, pixelBlocks);
+        for (int pz = pz0; pz <= pz1; pz++) {
+            int tz = Math.floorDiv(pz, TILE_PIXELS);
+            for (int px = px0; px <= px1; px++) {
+                int tx = Math.floorDiv(px, TILE_PIXELS);
+                LiveTile tile = tiles.get(key(tx, tz));
+                if (tile == null) continue;
+                tile.sourceStale = true;
+                tile.forceSourceReplace = true;
+                if (tile.rgb == null) tile.sourceFilled = false;
+            }
+        }
+        // a freshly written section can turn a previously empty tile into a real one
+        sourceEmpty.clear();
+        sourceAttempts.clear();
+        sourceRetryAt.clear();
     }
 
     /** Cheap snapshot refresh: new writes become readable, the index (and its disk cache) is kept. */
@@ -921,19 +1092,81 @@ public final class LiveTileStore {
         return src != null && src.consumeIndexSwapped();
     }
 
-    /** Starts queued source loads while there is room, in the order they were requested. */
+    /** Squared tile distance from the backlog centre; used as the decode priority. */
+    private long backlogDistance(long key) {
+        long dx = (int) (key >> 32) - backlogCenterTx;
+        long dz = (int) key - backlogCenterTz;
+        return dx * dx + dz * dz;
+    }
+
+    /** Records "first frame this tile was actually drawn" for the visibility-latency histogram. */
+    public void markTileDrawn(LiveTile tile) {
+        if (tile == null || tile.drawnMs != 0L) return;
+        tile.drawnMs = System.currentTimeMillis();
+        if (tile.seenMs != 0L) MapPerf.INSTANCE.tileLatency.record(tile.drawnMs - tile.seenMs);
+    }
+
+    /** Keeps the queued set bounded: drops the farthest quarter, keeps the nearest to the centre. */
+    private void trimBacklogLocked() {
+        int keep = MAX_SOURCE_BACKLOG * 3 / 4;
+        java.util.ArrayList<Long> sorted = new java.util.ArrayList<>(sourceBacklog);
+        sorted.sort((a, b) -> Long.compare(backlogDistance(a), backlogDistance(b)));
+        sourceBacklog.clear();
+        for (int i = 0; i < keep && i < sorted.size(); i++) sourceBacklog.add(sorted.get(i));
+        for (int i = keep; i < sorted.size(); i++) sourceQueued.remove(sorted.get(i));
+        if (TileTrace.enabled()) {
+            TileTrace.stage(-1, -1, "src_backlog_trim", "kept=" + sourceBacklog.size()
+                    + " dropped=" + Math.max(0, sorted.size() - keep));
+        }
+    }
+
+    /**
+     * Re-orders the pending decode backlog for a new viewport centre and drops entries that are no
+     * longer on screen.
+     *
+     * <p>A pan does not change the tile grid, so an in-flight decode is still worth finishing (its
+     * pixels are viewport-independent). Only the queue order is stale, and it is cheap to rebuild.
+     * Zooming does change the grid, and that still goes through
+     * {@link #cancelPendingSourceRequests()}.</p>
+     */
+    public void reprioritizeViewport(int cx, int cz) {
+        backlogCenterTx = cx;
+        backlogCenterTz = cz;
+        synchronized (sourceBacklog) {
+            if (sourceBacklog.size() < 2) return;
+            java.util.ArrayList<Long> keep = new java.util.ArrayList<>(sourceBacklog.size());
+            for (Long key : sourceBacklog) {
+                int tx = (int) (key >> 32);
+                int tz = (int) key.longValue();
+                if (liveTileInViewport(tx, tz)) {
+                    keep.add(key);
+                } else {
+                    sourceQueued.remove(key);
+                }
+            }
+            sourceBacklog.clear();
+            sourceBacklog.addAll(keep);   // re-heapify against the new centre
+            if (TileTrace.enabled()) {
+                TileTrace.stage(-1, -1, "src_backlog_reorder", "kept=" + keep.size());
+            }
+        }
+    }
+
+    /** Starts queued source loads while there is room, nearest to the viewport centre first. */
     private void drainSourceBacklog() {
         while (true) {
             long tileKey;
             synchronized (sourceBacklog) {
                 if (sourceBacklog.isEmpty() || sourcePending.size() >= MAX_CONCURRENT_SOURCE_LOADS) return;
-                java.util.Iterator<Long> it = sourceBacklog.iterator();
-                tileKey = it.next();
-                it.remove();
+                tileKey = sourceBacklog.poll();
             }
+            sourceQueued.remove(tileKey);
             int tx = (int) (tileKey >> 32);
             int tz = (int) tileKey;
-            sourceQueued.remove(tileKey);
+            if (!liveTileInViewport(tx, tz)) {
+                if (TileTrace.enabled()) TileTrace.stage(tx, tz, "src_backlog_drop", "out-of-view");
+                continue;
+            }
             requestSourceTile(tx, tz, tileKey);
         }
     }
@@ -958,6 +1191,8 @@ public final class LiveTileStore {
         vpMinTz = minTz;
         vpMaxTx = maxTx;
         vpMaxTz = maxTz;
+        backlogCenterTx = (minTx + maxTx) / 2;
+        backlogCenterTz = (minTz + maxTz) / 2;
     }
 
     public void clearViewportHint() {
@@ -990,6 +1225,8 @@ public final class LiveTileStore {
         // The index the negatives came from is being replaced: a tile that had no sections then may
         // have them now, so negative results must be re-probed instead of freezing the map edge.
         sourceEmpty.clear();
+        sourceAttempts.clear();
+        sourceRetryAt.clear();
         for (LiveTile tile : tiles.values()) {
             if (tile.fromCache) continue;
             // Keep sourceFilled and the current rgb/texture: a tile that is already on screen must
@@ -1018,6 +1255,9 @@ public final class LiveTileStore {
     private void requestSourceTile(int tx, int tz, long key) {
         VoxyTileSource src = source;
         if (src == null || sourcePending.contains(key) || sourceEmpty.contains(key)) return;
+        // A previous attempt failed without proving the tile empty; wait for its backoff to pass.
+        Long notBefore = sourceRetryAt.get(key);
+        if (notBefore != null && System.currentTimeMillis() < notBefore) return;
         // Never decode before the id_mappings surface-class table exists: the decoded pixel would
         // bake slot 0 (FALLBACK grey) and only a full re-decode could repair it. The caller retries
         // on the next frame; the mapping scan normally takes well under a second.
@@ -1029,11 +1269,12 @@ public final class LiveTileStore {
         }
         if (sourcePending.size() >= MAX_CONCURRENT_SOURCE_LOADS) {
             // Bounded ingestion: a zoomed-out cold viewport needs hundreds of tiles. Queueing them
-            // all at once made every decode wait seconds in src_queue; the backlog is drained in
-            // the submission order (centre-out from the draw loop).
+            // all at once made every decode wait seconds in src_queue; the backlog is drained
+            // nearest-to-centre first (see drainSourceBacklog).
             if (!sourceQueued.add(key)) return;
             synchronized (sourceBacklog) {
                 sourceBacklog.add(key);
+                if (sourceBacklog.size() > MAX_SOURCE_BACKLOG) trimBacklogLocked();
             }
             return;
         }
@@ -1043,16 +1284,37 @@ public final class LiveTileStore {
         final int generation = resetGeneration.get();
         final int epochAtRequest = sourceEpoch.get();
         MapPerf.INSTANCE.sourceRequests.increment();
-        src.request(tx, tz, pixels -> {
+        src.request(tx, tz, (pixels, indexSig) -> {
             if (generation != resetGeneration.get()) return;
             if (epochAtRequest != sourceEpoch.get()) return;
             sourcePending.remove(key);
             if (pixels == null) {
                 if (TileTrace.enabled()) TileTrace.timed(tx, tz, "src_empty", srcStartNs, "null");
                 MapPerf.INSTANCE.sourceEmpty.increment();
-                sourceEmpty.add(key);
+                if (!src.hasTileData(tx, tz)) {
+                    // The (now complete) index says this tile has no sections at all - the empty
+                    // margin around the explored area. That is a verdict, not a transient failure:
+                    // blacklisting it directly avoids 4 retried decodes per empty tile.
+                    sourceAttempts.remove(key);
+                    sourceRetryAt.remove(key);
+                    sourceEmpty.add(key);
+                    return;
+                }
+                // Otherwise a null is not proof of an empty tile: the DB may have been reopened, or a
+                // section read may have failed and been turned into null by RocksBridge. Retry a few
+                // times with backoff before falling back to the negative cache.
+                int attempts = sourceAttempts.merge(key, 1, Integer::sum);
+                if (attempts >= MAX_SOURCE_ATTEMPTS) {
+                    sourceAttempts.remove(key);
+                    sourceRetryAt.remove(key);
+                    sourceEmpty.add(key);
+                } else {
+                    sourceRetryAt.put(key, System.currentTimeMillis() + (200L << (attempts - 1)));
+                }
                 return;
             }
+            sourceAttempts.remove(key);
+            sourceRetryAt.remove(key);
             if (TileTrace.enabled()) TileTrace.timed(tx, tz, "src_hit", srcStartNs, "pixels=" + pixels.length);
             MapPerf.INSTANCE.sourceHits.increment();
             final boolean hasFallback = pixelsHaveFallback(pixels);
@@ -1060,7 +1322,7 @@ public final class LiveTileStore {
             tile.liveDirty = true;
             tile.sourceFilled = true;
             tile.usedFallbackSlots = hasFallback;
-            tile.sourceKeySig = src.tileKeySignature(tx, tz);
+            tile.sourceKeySig = indexSig;
             LiveTile previous = tiles.putIfAbsent(key, tile);
             if (previous == null) {
                 liveOnlyTileCount.incrementAndGet();
@@ -1074,7 +1336,7 @@ public final class LiveTileStore {
             } else {
                 previous.sourceFilled = true;
                 previous.usedFallbackSlots = hasFallback;
-                previous.sourceKeySig = src.tileKeySignature(tx, tz);
+                previous.sourceKeySig = indexSig;
                 fillMissing(previous, pixels);
                 invalidateNeighborColors(tx, tz);
                 scheduleSave(previous);
@@ -1116,7 +1378,7 @@ public final class LiveTileStore {
         final int generation = resetGeneration.get();
         final int epochAtRequest = sourceEpoch.get();
         MapPerf.INSTANCE.sourceRequests.increment();
-        src.request(tx, tz, pixels -> {
+        src.request(tx, tz, (pixels, indexSig) -> {
             if (generation != resetGeneration.get()) return;
             if (epochAtRequest != sourceEpoch.get()) return;
             sourcePending.remove(key);
@@ -1138,7 +1400,7 @@ public final class LiveTileStore {
                 created.liveDirty = true;
                 created.sourceFilled = true;
                 created.usedFallbackSlots = hasFallback;
-                created.sourceKeySig = src.tileKeySignature(tx, tz);
+                created.sourceKeySig = indexSig;
                 if (tiles.putIfAbsent(key, created) == null) {
                     liveOnlyTileCount.incrementAndGet();
                     markBounds(tx, tz);
@@ -1154,7 +1416,7 @@ public final class LiveTileStore {
                 current.forceSourceReplace = false;
                 return;
             }
-            current.sourceKeySig = src.tileKeySignature(tx, tz);
+            current.sourceKeySig = indexSig;
             current.usedFallbackSlots = pixelsHaveFallback(pixels);
             fillMissing(current, pixels);
             scheduleSave(current);
@@ -1164,22 +1426,26 @@ public final class LiveTileStore {
 
     private void fillMissing(LiveTile tile, long[] pixels) {
         boolean changed = false;
-        boolean force = tile.forceSourceReplace;
-        for (int i = 0; i < tile.pixels.length; i++) {
-            long old = tile.pixels[i];
-            long src = pixels[i];
-            if (src == VoxyMerge.LONG_EMPTY) continue;
-            if (old == VoxyMerge.LONG_EMPTY || detailLevel(src) < detailLevel(old)
-                    || (force && detailLevel(src) == detailLevel(old))) {
-                // Replace, not just fill: a live event may have created the pixel from a coarse
-                // LOD, and leaving it would keep a rectangular coarse-height step even though the
-                // storage tile has a much finer sample for the same column. For a dirty tile the
-                // source is authoritative even at the same LOD.
-                tile.pixels[i] = src;
-                changed = true;
+        // Same lock as the live merge in applySection: both are read-modify-write passes over the
+        // tile's pixel array, from different threads.
+        synchronized (tile) {
+            boolean force = tile.forceSourceReplace;
+            for (int i = 0; i < tile.pixels.length; i++) {
+                long old = tile.pixels[i];
+                long src = pixels[i];
+                if (src == VoxyMerge.LONG_EMPTY) continue;
+                if (old == VoxyMerge.LONG_EMPTY || detailLevel(src) < detailLevel(old)
+                        || (force && detailLevel(src) == detailLevel(old))) {
+                    // Replace, not just fill: a live event may have created the pixel from a coarse
+                    // LOD, and leaving it would keep a rectangular coarse-height step even though the
+                    // storage tile has a much finer sample for the same column. For a dirty tile the
+                    // source is authoritative even at the same LOD.
+                    tile.pixels[i] = src;
+                    changed = true;
+                }
             }
+            tile.forceSourceReplace = false;
         }
-        tile.forceSourceReplace = false;
         if (changed) {
             tile.liveDirty = true;
             tile.version++;
@@ -1472,65 +1738,93 @@ public final class LiveTileStore {
         }
     }
 
+    /** Scratch decompression target for the cache loader; a tile payload is 512 KiB per thread. */
+    private static final ThreadLocal<byte[]> TILE_RAW_SCRATCH = new ThreadLocal<>();
+
+    private static byte[] decompressTile(byte[] comp) {
+        byte[] dst = TILE_RAW_SCRATCH.get();
+        if (dst == null) {
+            dst = new byte[TILE_PIXELS * TILE_PIXELS * Long.BYTES];
+            TILE_RAW_SCRATCH.set(dst);
+        }
+        long n = Zstd.decompress(dst, comp);
+        return n == TILE_PIXELS * TILE_PIXELS * Long.BYTES ? dst : null;
+    }
+
     private LiveTile loadCachedFile(int tx, int tz) throws Exception {
         Path file = cacheFile(tx, tz);
         if (!Files.isRegularFile(file)) {
             if (TileTrace.enabled()) TileTrace.stage(tx, tz, "cache_no_file", file.getFileName().toString());
             return null;
         }
-        try (DataInputStream in = new DataInputStream(
-                new java.io.BufferedInputStream(Files.newInputStream(file)))) {
-            int magic = in.readInt();
-            int version = in.readInt();
-            if (magic != CACHE_MAGIC || version != CACHE_VERSION) {
-                if (TileTrace.enabled()) TileTrace.stage(tx, tz, "cache_bad_header",
-                        "magic=" + Integer.toHexString(magic) + " version=" + version);
-                return null;
-            }
-            int ftx = in.readInt(), ftz = in.readInt();
-            long fminX = in.readLong(), fminZ = in.readLong();
-            int fpb = in.readInt();
-            int rawLen = in.readInt();
-            int fmaxLand = in.readInt();
-            if (ftx != tx || ftz != tz || fpb != pixelBlocks
-                    || fminX != tileMinWX(tx) || fminZ != tileMinWZ(tz)
-                    || rawLen != TILE_PIXELS * TILE_PIXELS * Long.BYTES) {
-                if (TileTrace.enabled()) TileTrace.stage(tx, tz, "cache_geom_mismatch",
-                        "tx=" + ftx + " tz=" + ftz + " pb=" + fpb + " raw=" + rawLen);
-                return null;
-            }
-            byte[] comp = in.readAllBytes();
-            byte[] raw = Zstd.decompress(comp, TILE_PIXELS * TILE_PIXELS * Long.BYTES);
-            if (raw == null || raw.length != TILE_PIXELS * TILE_PIXELS * Long.BYTES) {
-                if (TileTrace.enabled()) TileTrace.stage(tx, tz, "cache_bad_payload",
-                        "comp=" + comp.length + " raw=" + (raw == null ? -1 : raw.length));
-                return null;
-            }
-            ByteBuffer bb = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);
-            LiveTile tile = new LiveTile(tx, tz, tileMinWX(tx), tileMinWZ(tz));
-            for (int i = 0; i < tile.pixels.length; i++) tile.pixels[i] = bb.getLong();
-            tile.tileMaxLand = fmaxLand;
-            tile.tileMaxLandKnown = true;
-            tile.liveDirty = true; // cached pixels have no colour; let the live pipeline colour them
-            // The cache already contains a complete pixel field. Marking sourceFilled avoids a
-            // pointless RocksDB refill every time a cached tile moves back into view.
-            tile.sourceFilled = true;
-            tile.fromCache = true;
-            tile.cacheDirty = false;
-            tile.cacheSavedVersion = tile.version;
-            // remember which section-key set the cached pixels correspond to, so a later soft-stale
-            // pass only re-queries tiles whose source keys actually changed
-            VoxyTileSource src = source;
-            tile.sourceKeySig = src == null ? 0L : src.tileKeySignature(tx, tz);
-            tile.usedFallbackSlots = pixelsHaveFallback(tile.pixels);
-            if (tile.usedFallbackSlots) {
-                // A cache file from before the decode gate could hold grey FALLBACK slots; those
-                // pixels can never be repaired by recolouring, so re-decode the tile from storage.
-                MapData.INSTANCE.onFallbackDecoded();
-            }
-            return tile;
+        // One read of the whole file and a buffer-based header parse: the twelve small reads of the
+        // DataInputStream version cost more than the 512 KiB payload decode.
+        byte[] all = Files.readAllBytes(file);
+        ByteBuffer in = ByteBuffer.wrap(all).order(ByteOrder.BIG_ENDIAN);
+        if (all.length < 44) {
+            if (TileTrace.enabled()) TileTrace.stage(tx, tz, "cache_truncated", "bytes=" + all.length);
+            return null;
         }
+        int magic = in.getInt();
+        int version = in.getInt();
+        if (magic != CACHE_MAGIC || version != CACHE_VERSION) {
+            if (TileTrace.enabled()) TileTrace.stage(tx, tz, "cache_bad_header",
+                    "magic=" + Integer.toHexString(magic) + " version=" + version);
+            return null;
+        }
+        int ftx = in.getInt(), ftz = in.getInt();
+        long fminX = in.getLong(), fminZ = in.getLong();
+        int fpb = in.getInt();
+        int fMaxLod = in.getInt();
+        int fPalette = in.getInt();
+        int rawLen = in.getInt();
+        int fmaxLand = in.getInt();
+        if (ftx != tx || ftz != tz || fpb != pixelBlocks
+                || fMaxLod != maxLodLevel()
+                || fPalette != SurfaceClassTable.INSTANCE.version()
+                || fminX != tileMinWX(tx) || fminZ != tileMinWZ(tz)
+                || rawLen != TILE_PIXELS * TILE_PIXELS * Long.BYTES) {
+            if (TileTrace.enabled()) TileTrace.stage(tx, tz, "cache_geom_mismatch",
+                    "tx=" + ftx + " tz=" + ftz + " pb=" + fpb + " lod=" + fMaxLod + " raw=" + rawLen);
+            return null;
+        }
+        byte[] comp = java.util.Arrays.copyOfRange(all, in.position(), all.length);
+        byte[] raw = decompressTile(comp);
+        if (raw == null) {
+            if (TileTrace.enabled()) TileTrace.stage(tx, tz, "cache_bad_payload",
+                    "comp=" + comp.length);
+            return null;
+        }
+        LiveTile tile = new LiveTile(tx, tz, tileMinWX(tx), tileMinWZ(tz));
+        // Bulk copy of the 65536 little-endian longs instead of a per-element getLong loop.
+        ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN).asLongBuffer()
+                .get(tile.pixels, 0, tile.pixels.length);
+        tile.tileMaxLand = fmaxLand;
+        tile.tileMaxLandKnown = true;
+        tile.liveDirty = true; // cached pixels have no colour; let the live pipeline colour them
+        // The cache already contains a complete pixel field. Marking sourceFilled avoids a
+        // pointless RocksDB refill every time a cached tile moves back into view.
+        tile.sourceFilled = true;
+        tile.fromCache = true;
+        tile.cacheDirty = false;
+        tile.cacheSavedVersion = tile.version;
+        // remember which section-key set the cached pixels correspond to, so a later soft-stale
+        // pass only re-queries tiles whose source keys actually changed. Note: the cache file
+        // may predate the current index, so adopting today's signature is optimistic; the
+        // closed-map dirty-tile list covers the sections written since the last save.
+        VoxyTileSource src = source;
+        tile.sourceKeySig = src == null ? 0L : src.tileKeySignature(tx, tz);
+        // saveCached() refuses to write a tile that still contains FALLBACK (unknown material class)
+        // slots, so a current-version file can never contain one: no need to scan 65536 pixels.
+        tile.usedFallbackSlots = false;
+        return tile;
     }
+
+    /** LOD cap of the on-disk section index: part of what the cached pixels mean. */
+    private static int maxLodLevel() {
+        return MapData.INSTANCE.maxLodLevel();
+    }
+
     private void saveCached(LiveTile tile) {
         if (cacheDir == null || !cacheReady || tile.seedEpoch >= 0 || !tile.sourceFilled
                 || tile.usedFallbackSlots) return;
@@ -1540,7 +1834,7 @@ public final class LiveTileStore {
             Files.createDirectories(cacheDir);
             ByteBuffer raw = ByteBuffer.allocate(TILE_PIXELS * TILE_PIXELS * Long.BYTES)
                     .order(ByteOrder.LITTLE_ENDIAN);
-            for (long v : tile.pixels) raw.putLong(v);
+            raw.asLongBuffer().put(tile.pixels);
             // NOTE: use the allocating API. In the bundled zstd-jni 1.5.6-3 the "write into the
             // caller's array" variants (compressByteArray/decompressByteArray) return a size but
             // leave the destination zero-filled, which produced corrupt .vxt files.
@@ -1556,6 +1850,10 @@ public final class LiveTileStore {
                 out.writeLong(tile.minWX);
                 out.writeLong(tile.minWZ);
                 out.writeInt(pixelBlocks);
+                // Inputs that change what a cached pixel means: the LOD cap decides which section
+                // levels cover the tile, the palette version decides what the packed slot means.
+                out.writeInt(maxLodLevel());
+                out.writeInt(SurfaceClassTable.INSTANCE.version());
                 out.writeInt(raw.capacity());
                 out.writeInt(tile.tileMaxLand);
                 out.write(comp);
@@ -1650,6 +1948,18 @@ public final class LiveTileStore {
     /** Applies one live Voxy section; called from the Voxy event worker, one thread at a time. */
     public void applySection(long key, long[] raw, Set<Long> waterIds) {
         MapData.DimensionRules rules = MapData.dimensionRules();
+        if (rules.skipCeiling) {
+            // Nether: a column's height depends on the whole stack above the section (roof + the
+            // first real opening), so one live section cannot be merged into a pixel without
+            // introducing a second, inconsistent rule next to the tile builder's. Feed the index
+            // and ask for a source re-fill of the covered tiles instead; they recompute with the
+            // roof rule on their next visible pass.
+            VoxyTileSource src = source;
+            if (src != null) src.addLiveKey(key);
+            lastLiveApplyMs = System.currentTimeMillis();
+            markSectionTilesForRefresh(key);
+            return;
+        }
         long[] cols = VoxySectionDecoder.decode(key, raw, waterIds,
                 rules.buriedRule, rules.skipCeiling);
         if (cols == null) return;
@@ -1707,23 +2017,33 @@ public final class LiveTileStore {
                         }
                     }
                     int idx = localZ * TILE_PIXELS + localX;
-                    long prev = tile.pixels[idx];
-                    long merged;
-                    if (empty) {
-                        merged = VoxyMerge.mergeEmptyColumn(prev, lvl, sectionMinY);
-                    } else {
-                        merged = VoxyMerge.mergeColumn(prev, lvl,
-                                (int) ((packed >>> 24) & 0xFFFF) - 32768,
-                                (int) (packed & 0xFFFF) - 32768,
-                                (packed & (1L << 52)) != 0,
-                                (int) ((packed >>> 53) & 0x1FF),
-                                (int) ((packed >>> 40) & 0xFF));
+                    // The client thread can be merging the same tile in fillMissing() right now; a
+                    // bare read-modify-write would lose one of the two updates (and the version
+                    // bump that makes the texture repaint).
+                    long prev;
+                    boolean mergedHere = false;
+                    synchronized (tile) {
+                        prev = tile.pixels[idx];
+                        long merged;
+                        if (empty) {
+                            merged = VoxyMerge.mergeEmptyColumn(prev, lvl, sectionMinY);
+                        } else {
+                            merged = VoxyMerge.mergeColumn(prev, lvl,
+                                    (int) ((packed >>> 24) & 0xFFFF) - 32768,
+                                    (int) (packed & 0xFFFF) - 32768,
+                                    (packed & (1L << 52)) != 0,
+                                    (int) ((packed >>> 53) & 0x1FF),
+                                    (int) ((packed >>> 40) & 0xFF));
+                        }
+                        if (merged != prev) {
+                            // Voxy re-sends sections while it refines LOD data; only a real pixel
+                            // change may invalidate the tile colour/texture (otherwise every
+                            // duplicate event repainted the same tile for nothing).
+                            tile.pixels[idx] = merged;
+                            mergedHere = true;
+                        }
                     }
-                    if (merged != prev) {
-                        // Voxy re-sends sections while it refines LOD data; only a real pixel change
-                        // may invalidate the tile colour/texture (otherwise every duplicate event
-                        // repainted the same tile for nothing).
-                        tile.pixels[idx] = merged;
+                    if (mergedHere) {
                         touched.add(tile);
                         if (!empty && ((packed >>> 40) & SurfaceClassTable.SLOT_MASK) == 0) {
                             sectionFallback = true;
@@ -1784,6 +2104,7 @@ public final class LiveTileStore {
      */
     public Identifier textureFor(LiveTile tile, String style, int sea, int colorEpoch) {
         if (tile == null) return null;
+        if (tile.seenMs == 0L) tile.seenMs = System.currentTimeMillis();
         // Pin the tile as visible BEFORE any early return below. The draw loop only calls this for
         // tiles inside the viewport, so an on-screen tile must never be evicted - even while it
         // cannot be coloured yet (mapping scan in flight, or a decode that hit unknown block
@@ -1881,6 +2202,20 @@ public final class LiveTileStore {
         // which is pure wasted work (and the biggest cost at low zoom).
         int budget = Math.max(8, Runtime.getRuntime().availableProcessors());
         if (MapData.INSTANCE.tileColorJobsInFlight() >= budget) return;
+        // Remember whether this pass has to clamp the 8px neighbour halo. A clamped halo makes the
+        // hillshade/contour of the border pixels wrong (the visible seam), so the tile has to be
+        // re-coloured as soon as the missing neighbour lands - not after the repaint throttle.
+        boolean haloMissing = false;
+        for (int dz = -1; dz <= 1 && !haloMissing; dz++) {
+            for (int dx = -1; dx <= 1; dx++) {
+                if (dx == 0 && dz == 0) continue;
+                if (tiles.get(key(tile.tx + dx, tile.tz + dz)) == null) {
+                    haloMissing = true;
+                    break;
+                }
+            }
+        }
+        tile.haloMissing = haloMissing;
         tile.colorPending = true;
         tile.colorRetryAtMs = 0L;
         colorRequestsThisFrame.incrementAndGet();
@@ -1926,7 +2261,10 @@ public final class LiveTileStore {
                 // screen, so apply it instead of throwing it away and re-running immediately; the
                 // normal repaint interval schedules the next (correct) pass.
                 MapPerf.INSTANCE.colorStaleApplied.increment();
-                tile.colorRetryAtMs = System.currentTimeMillis() + liveRepaintDelayMs();
+                // Same rule as in invalidateNeighborColors: a tile whose halo was clamped must not
+                // wait for the repaint throttle on top of being re-coloured.
+                tile.colorRetryAtMs = tile.haloMissing
+                        ? 0L : System.currentTimeMillis() + liveRepaintDelayMs();
                 if (TileTrace.enabled()) TileTrace.timed(tile.tx, tile.tz, "color_done_stale", colorStartNs,
                         "version=" + version + " now=" + tile.version);
             } else {
@@ -1991,6 +2329,15 @@ public final class LiveTileStore {
         return withHalo;
     }
 
+    /** Marks the given tiles for a texture rebuild (hovered-biome highlight moved). */
+    public void invalidateHoverTextures(java.util.Collection<Long> tileKeys) {
+        if (tileKeys == null || tileKeys.isEmpty()) return;
+        for (Long k : tileKeys) {
+            LiveTile t = tiles.get(k);
+            if (t != null) t.textureDirty = true;
+        }
+    }
+
     /** @param textureHash identity of the baked texture (colour hash + render-only flags) */
     private void buildTexture(LiveTile tile, int textureHash) {
         createdThisFrame.incrementAndGet();
@@ -2000,6 +2347,10 @@ public final class LiveTileStore {
         NativeImage image = new NativeImage(TILE_PIXELS, TILE_PIXELS, false);
         int[] rgb = tile.rgb;
         boolean biomes = MapData.INSTANCE.isBiomeOverlay();
+        // Hovered biome tint: baked into this texture, next to the border stipple, so 2D needs no
+        // separate overlay quad (that is what used to drift out of alignment).
+        final boolean hoverOn = biomes && MapData.INSTANCE.hoverActive();
+        final int hoverBiome = hoverOn ? MapData.INSTANCE.hoverBiomeId() : -1;
         long[] eastPixels = null;
         long[] southPixels = null;
         if (biomes) {
@@ -2020,6 +2371,13 @@ public final class LiveTileStore {
                             : (eastPixels == null ? VoxyMerge.LONG_EMPTY : eastPixels[y * TILE_PIXELS]);
                     long south = y < TILE_PIXELS - 1 ? tile.pixels[i + TILE_PIXELS]
                             : (southPixels == null ? VoxyMerge.LONG_EMPTY : southPixels[x]);
+                    if (hoverOn && biome == hoverBiome) {
+                        // 25% of the boundary colour (#00FFCC) over every pixel of the biome
+                        int hr = (c >> 16) & 0xFF, hg = (c >> 8) & 0xFF, hb = c & 0xFF;
+                        c = (0xFF << 24) | ((hr * 3) / 4 << 16)
+                                | (((hg * 3) / 4 + 0xFF / 4) << 8)
+                                | ((hb * 3) / 4 + 0xCC / 4);
+                    }
                     boolean edge = (east != VoxyMerge.LONG_EMPTY
                             && biome != (int) ((east >>> 53) & 0x1FF))
                             || (south != VoxyMerge.LONG_EMPTY
@@ -2151,6 +2509,12 @@ public final class LiveTileStore {
         if (src != null) src.close();
     }
 }
+
+
+
+
+
+
 
 
 

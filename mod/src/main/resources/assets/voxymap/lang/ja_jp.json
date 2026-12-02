@@ -258,5 +258,6 @@
   "voxymap.feedback.paste": "貼り付け",
   "voxymap.feedback.privacy": "送信するのは入力内容と下のチェック項目のみです。ワールド・アカウント・テレメトリは送信しません。ログにはパスやユーザー名が含まれる場合があります。",
   "voxymap.feedback.attachMods": "MOD リストを添付",
-  "voxymap.about.feedback.recommended": "推奨"
+  "voxymap.about.feedback.recommended": "推奨",
+  "voxymap.ui.unsupported_dimension": "Voxy Map はオーバーワールド／ネザー／エンドのみ対応しています"
 }

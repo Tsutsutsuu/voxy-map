@@ -258,5 +258,6 @@
   "voxymap.feedback.paste": "Paste",
   "voxymap.feedback.privacy": "Only your text and the options ticked below are sent — no worlds, account data or telemetry. Logs can contain paths/usernames.",
   "voxymap.feedback.attachMods": "Attach mod list",
-  "voxymap.about.feedback.recommended": "Recommended"
+  "voxymap.about.feedback.recommended": "Recommended",
+  "voxymap.ui.unsupported_dimension": "Voxy Map only supports the Overworld, the Nether and the End"
 }

@@ -5,6 +5,10 @@ import java.util.Set;
 /**
  * Decodes Voxy's live {@code WorldSection.copyData()} array into the same packed column format
  * used by the RocksDB full/incremental pipeline (see {@link VoxyMerge}).
+ *
+ * <p>{@code skipCeiling} is the legacy per-section Nether heuristic. The live tile path no longer
+ * uses it for the Nether: a single section cannot decide a column (the roof rule needs the whole
+ * stack above it), so the Nether is served by {@link NetherRoof} through the tile builder.</p>
  */
 public final class VoxySectionDecoder {
     public static final int VOL = 32 * 32 * 32;
@@ -21,7 +25,9 @@ public final class VoxySectionDecoder {
         int sy = (int) ((key << 4) >> 56);
         int scale = 1 << lvl;
         long[] cols = new long[1024];
-        java.util.Arrays.fill(cols, VoxyMerge.LONG_EMPTY);
+        // The published set is stable between mapping scans; caching its primitive form here keeps
+        // the per-column test free of Long boxing (same trick as SectionDecoder).
+        int[] water = SectionDecoder.waterIdsOf(waterIds);
         for (int c = 0; c < 1024; c++) {
             int x = c & 31;
             int z = c >> 5;
@@ -36,7 +42,7 @@ public final class VoxySectionDecoder {
                     sawAir = true;
                     continue;
                 }
-                boolean fluid = waterIds != null && waterIds.contains((voxel >>> 27) & BLOCK_MASK);
+                boolean fluid = SectionDecoder.isWater((int) ((voxel >>> 27) & BLOCK_MASK), water);
                 if (skipCeiling && !sawAir) continue;
                 if (topY < 0) {
                     topY = y;
@@ -44,6 +50,8 @@ public final class VoxySectionDecoder {
                     topVox = voxel;
                 }
                 if (!fluid && y > solidY) solidY = y;
+                // nothing below the floor can change top/floor any more
+                if (topY >= 0 && solidY >= 0) break;
                 if (skipCeiling) break;
             }
             if (topY < 0 && solidY < 0) {

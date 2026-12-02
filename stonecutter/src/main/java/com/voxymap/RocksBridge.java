@@ -107,13 +107,28 @@ public final class RocksBridge {
         init();
         Object opts = ctorOptions.newInstance();
         List<Object> cfds = new ArrayList<>();
-        for (String name : new String[]{"default", "world_sections", "id_mappings"}) {
-            cfds.add(ctorCfd.newInstance((Object) name.getBytes()));
-        }
         List<Object> handles = new ArrayList<>();
-        Object db = mOpenReadOnly.invoke(null, opts, path, cfds, handles);
-        handlesOut.addAll(handles);
-        return db;
+        try {
+            for (String name : new String[]{"default", "world_sections", "id_mappings"}) {
+                cfds.add(ctorCfd.newInstance((Object) name.getBytes()));
+            }
+            Object db = mOpenReadOnly.invoke(null, opts, path, cfds, handles);
+            if (db == null) {
+                for (Object h : handles) close(h);
+                return null;
+            }
+            handlesOut.addAll(handles);
+            return db;
+        } catch (Throwable t) {
+            // the DB failed to open: the column family handles it may have created are ours to close
+            for (Object h : handles) close(h);
+            throw t instanceof Exception ? (Exception) t : new RuntimeException(t);
+        } finally {
+            // RocksDB copies what it needs while opening, so the option / descriptor wrappers (each
+            // holding native memory) must be released here; the DB and the handles outlive them.
+            for (Object cfd : cfds) close(cfd);
+            close(opts);
+        }
     }
 
     public static Object newIterator(Object db, Object handle) throws Exception {

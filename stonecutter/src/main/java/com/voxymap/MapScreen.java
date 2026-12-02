@@ -32,6 +32,8 @@ import java.util.Map;
  */
 public class MapScreen extends Screen {
     private static final double ZOOM_MIN = 0.04;
+    /** 3D hover picking is a ray march: only run it a few times per second. */
+    private long last3dHoverPickMs;
     private static final double ZOOM_MAX = 8.0;
     /** pitch used for "straight down" (entering 3D, centring on the player, exit animation) */
     private static final float PITCH_STRAIGHT_DOWN = (float) Math.toRadians(-89.0);
@@ -387,7 +389,8 @@ public class MapScreen extends Screen {
         var p0 = Minecraft.getInstance().player;
         MapData data = MapData.INSTANCE;
         sliderValue = data.getMapScale();
-        startNotice = VoxyMapConfig.SHOW_START_NOTICE.get() && !startNoticeDismissedThisSession;
+        startNotice = VoxyMapConfig.SHOW_START_NOTICE.get() && !startNoticeDismissedThisSession
+                && MapData.INSTANCE.isMapDimension();
         // A world created minutes ago is still being filled by SeedGen: show the dialog and wait
         // instead of building a nearly empty map. Either the initial delay expires (MapData.tick)
         // or the dialog's "refresh now" button starts the build.
@@ -480,7 +483,10 @@ public class MapScreen extends Screen {
         syncFov3d();
         // The GPU 3D view owns the full-screen background (and the world is skipped); drawing the
         // normal opaque map background here would cover the GPU pass.
-        if (!view3d) {
+        if (!view3d || !MapData.INSTANCE.isMapDimension()) {
+            // the unsupported-dimension hint needs the opaque backdrop too (the 3D view normally
+            // owns the background, but a map opened in 3D before entering such a dimension would
+            // otherwise paint over the frozen world frame)
             g.fill(0, 0, width, height, 0xFF0A0A0A);
         }
         MapData data = MapData.INSTANCE;
@@ -527,7 +533,12 @@ public class MapScreen extends Screen {
         }
         // draw order is the stacking order, bottom to top:
         //   1 map, 2 map overlays, 3 biome labels, 4 readouts/status text, 5 buttons, 6 dialog
-        if (view3d) {
+        boolean supported = data.isMapDimension();
+        if (!supported) {
+            // A modded dimension is not mapped: leave the background empty and let the status line
+            // below explain it. Drawing the overlays/waypoints here would put this dimension's
+            // labels on top of nothing.
+        } else if (view3d) {
             if (data.isBiomeOverlay()) {
                 data.ensureBiomeLabelsGlobal();
             }
@@ -541,11 +552,23 @@ public class MapScreen extends Screen {
             // the label blockers (buttons, plates) are the same controls in 3D; without this the
             // 3D labels could be drawn on top of them because the 2D branch never ran
             collectLabelBlockers(mouseX, mouseY);
+            // Hovered biome region in 3D: ray-pick the terrain, then highlight that biome's region.
+            if (data.isBiomeOverlay()) {
+                long now = System.currentTimeMillis();
+                if (now - last3dHoverPickMs > 120L) {
+                    last3dHoverPickMs = now;
+                    double[] hoverHit = pickWorld3d(mouseX, mouseY);
+                    if (hoverHit != null) {
+                        data.updateHoverHighlight((int) Math.floor(hoverHit[0]),
+                                (int) Math.floor(hoverHit[2]));
+                    }
+                }
+            }
             drawBiomeLabels3d(g);
             drawXaeroWaypoints3d(g);
         } else {
             drawMap(g, data, uiScale);
-            drawMapOverlays(g, data);
+            drawMapOverlays(g, data, mouseX, mouseY);
             drawTrack2d(g, data);
             drawXaeroWaypoints(g, data, uiScale);
         }
@@ -553,27 +576,32 @@ public class MapScreen extends Screen {
         // RenderType order rather than call order, so text can survive a later fill. While the
         // modal dialog is open, skip every textual/interactive layer above the map: that is the
         // only way to guarantee the dialog covers them.
-        if (!modalOpen() && debugPanel) {
+        if (!modalOpen() && supported && debugPanel) {
             // the debug panel is a modal layer of its own: skip the text/button layers for the same
             // batch-ordering reason as the dialog
             drawDebugPanel(g, data, mouseX, mouseY);
         } else if (!modalOpen()) {
-            // labels only when the map is at or above point-to-point, otherwise they cost more than they show
-            if (!view3d && data.isBiomeOverlay() && mapZoomDevice() >= 1.0) {
-                collectLabelBlockers(mouseX, mouseY);
-                drawBiomeLabels(g);
-            }
-            if (view3d) {
-                if (data.getMapWidth() <= 0) drawStatusText(g, data);
-            } else {
+            if (!supported) {
+                // only the "unsupported dimension" hint: no readouts/buttons to interact with
                 drawStatusText(g, data);
-            }
-            drawReadouts(g, mouseX, mouseY);
-            drawButtons(g, data, mouseX, mouseY);
-            drawHintStrip(g);
-            drawNotification(g);
-            if (contextMenuT > 0.02f) {
-                drawContextMenu(g, mouseX, mouseY);
+            } else {
+                // labels only when the map is at or above point-to-point, otherwise they cost more than they show
+                if (!view3d && data.isBiomeOverlay() && mapZoomDevice() >= 1.0) {
+                    collectLabelBlockers(mouseX, mouseY);
+                    drawBiomeLabels(g);
+                }
+                if (view3d) {
+                    if (data.getMapWidth() <= 0) drawStatusText(g, data);
+                } else {
+                    drawStatusText(g, data);
+                }
+                drawReadouts(g, mouseX, mouseY);
+                drawButtons(g, data, mouseX, mouseY);
+                drawHintStrip(g);
+                drawNotification(g);
+                if (contextMenuT > 0.02f) {
+                    drawContextMenu(g, mouseX, mouseY);
+                }
             }
         }
         // the modal dialogs always win, whatever the map state is
@@ -592,19 +620,36 @@ public class MapScreen extends Screen {
         drawUnifiedTiles(g, data, uiScale);
     }
 
-    /** Migration path: one store renders both the seeded base tiles and live-updated tiles. */
-    private void maybeCancelStaleSource(LiveTileStore live) {
+    /**
+     * Keeps the decode pipeline pointed at what is on screen.
+     *
+     * <p>A zoom changes the tile grid and the pixels-per-block, so in-flight results are for a grid
+     * that is no longer drawn: cancel them. A pan only changes the order, and a running tile decode
+     * is still worth finishing (its pixels do not depend on the viewport), so it re-orders the queue
+     * instead. Cancelling on every pan threw away up to 48 in-flight builds every 250 ms; with a
+     * six-thread decode pool that is why some pan-visible tiles appeared far later than their
+     * neighbours (they were restarted over and over while the pool worked on discarded results).</p>
+     */
+    private void adjustSourceForViewport(LiveTileStore live) {
         int cx = live.tileIndexX(centerX);
         int cz = live.tileIndexZ(centerZ);
         long now = System.currentTimeMillis();
-        boolean moved = cx != lastViewCenterTx || cz != lastViewCenterTz;
         boolean zoomed = lastViewZoom > 0 && Math.abs(zoom - lastViewZoom) / lastViewZoom > 0.15;
-        if ((moved || zoomed) && now - lastViewCancelMs > 250L) {
-            live.cancelPendingSourceRequests();
+        if (zoomed) {
+            if (now - lastViewCancelMs > 250L) {
+                live.cancelPendingSourceRequests();
+                lastViewCancelMs = now;
+                lastViewZoom = zoom;
+                lastViewCenterTx = cx;
+                lastViewCenterTz = cz;
+            }
+            return;
+        }
+        if (lastViewZoom <= 0) lastViewZoom = zoom;
+        if (cx != lastViewCenterTx || cz != lastViewCenterTz) {
+            live.reprioritizeViewport(cx, cz);
             lastViewCenterTx = cx;
             lastViewCenterTz = cz;
-            lastViewZoom = zoom;
-            lastViewCancelMs = now;
         }
     }
 
@@ -863,7 +908,7 @@ public class MapScreen extends Screen {
         // A zoomed-out viewport shows hundreds of small tiles; allow each of them to repaint less
         // often so live updates cannot saturate the colour pool with jobs that immediately go stale.
         live.setLiveRepaintIntervalMs(liveRepaintIntervalFor(LiveTileStore.TILE_PIXELS * mapZoomDevice()));
-        maybeCancelStaleSource(live);
+        adjustSourceForViewport(live);
         String style = data.getStyle();
         int sea = data.seaLevel();
         int ccx = live.tileIndexX(centerX), ccz = live.tileIndexZ(centerZ);
@@ -922,6 +967,7 @@ public class MapScreen extends Screen {
         if (tile == null) return;
         Identifier tex = live.textureFor(tile, style, sea, data.getColorEpoch());
         if (tex == null) return;
+        live.markTileDrawn(tile);
         MapPerf.INSTANCE.tileDrawn();
         double sx = width / 2.0 + (tile.minWX - centerX) * mapZoomGui() / pb;
         double sy = height / 2.0 + (tile.minWZ - centerZ) * mapZoomGui() / pb;
@@ -1021,9 +1067,12 @@ public class MapScreen extends Screen {
     }
 
     /** Layer 2: things drawn on top of the map - player marker, render-distance box. */
-    private void drawMapOverlays(GuiGraphicsExtractor g, MapData data) {
+    private void drawMapOverlays(GuiGraphicsExtractor g, MapData data, int mouseX, int mouseY) {
         if (data.isBiomeOverlay()) {
             data.ensureBiomeLabelsGlobal();
+            drawHoverHighlight(g, data, mouseX, mouseY);
+        } else {
+            data.clearHoverHighlight();
         }
         drawPlayerArrow(g);
         if (data.isRenderDistanceOverlay()) {
@@ -1031,6 +1080,21 @@ public class MapScreen extends Screen {
         }
     }
 
+    /**
+     * 25% tint (the biome boundary colour) over the connected biome region under the cursor.
+     *
+     * <p>The region itself is computed by {@link MapData#updateHoverHighlight} (throttled, capped at
+     * 64 tiles) and published as one RGBA texture, so this is a single quad in map space: panning does
+     * not recompute anything, only moving the cursor onto another biome does.</p>
+     */
+    /**
+     * Tracks the hovered biome. The tint itself is baked into each tile's texture, in the same pass
+     * that draws the biome border, so there is no separate overlay quad to drift out of alignment.
+     */
+    private void drawHoverHighlight(GuiGraphicsExtractor g, MapData data, int mouseX, int mouseY) {
+        data.updateHoverHighlight((int) Math.floor(screenToWorldX(mouseX)),
+                (int) Math.floor(screenToWorldZ(mouseY)));
+    }
     private void drawPlayerArrow(GuiGraphicsExtractor g) {
         var player = Minecraft.getInstance().player;
         MapData data = MapData.INSTANCE;
@@ -1350,6 +1414,12 @@ public class MapScreen extends Screen {
     }
 
     private void drawStatusText(GuiGraphicsExtractor g, MapData data) {
+        if (!data.isMapDimension()) {
+            // Only the vanilla three are mapped; say so instead of showing an empty map.
+            drawStatusLine(g, Component.translatable("voxymap.ui.unsupported_dimension"),
+                    24, COL_TEXT);
+            return;
+        }
         if (data.isTile2DMode()) {
             if (!data.hasLiveStore()) {
                 drawStatusLine(g, Component.translatable("voxymap.ui.no_data"), 24, COL_TEXT);

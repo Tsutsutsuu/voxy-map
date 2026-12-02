@@ -258,5 +258,6 @@
   "voxymap.feedback.paste": "Colar",
   "voxymap.feedback.privacy": "Só o seu texto e as opções marcadas abaixo são enviados — sem mundos, conta ou telemetria. Logs podem conter caminhos/nomes de usuário.",
   "voxymap.feedback.attachMods": "Anexar lista de mods",
-  "voxymap.about.feedback.recommended": "Recomendado"
+  "voxymap.about.feedback.recommended": "Recomendado",
+  "voxymap.ui.unsupported_dimension": "O Voxy Map só oferece suporte ao Overworld, ao Nether e ao End"
 }

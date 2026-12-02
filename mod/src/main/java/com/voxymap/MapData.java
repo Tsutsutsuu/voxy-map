@@ -171,6 +171,13 @@ public final class MapData {
     /** a live section arrived after the last refresh: the DB snapshot/index may be behind */
     private volatile boolean tileRescanNeeded;
     /**
+     * Voxy storages whose on-disk section index has already been checked against the database in
+     * this session. A full key scan is only needed the first time a storage is opened (the game may
+     * have been closed while Voxy was still writing); coming back from another dimension cannot have
+     * changed this dimension's key set, so the scan is skipped there (see {@link #ensure2DStore()}).
+     */
+    private final Set<Path> storagesSeenThisSession = ConcurrentHashMap.newKeySet();
+    /**
      * Tiles touched while the map was closed (or before the mapping table was ready). Only tile
      * keys are stored; the voxels are not copied. Bounded because a long session must not grow.
      */
@@ -840,18 +847,30 @@ public final class MapData {
         return (int) ((p >>> 53) & 0x1FF);
     }
 
-    /** True for the dimensions whose Voxy store the map knows how to draw. */
-    public boolean isMapDimension() {
-        var level = Minecraft.getInstance().level;
+    /**
+     * True for the dimensions the map draws: the vanilla three. A modded dimension is deliberately
+     * excluded - the Nether/End rules (roof, void) are baked into the decode path and an arbitrary
+     * dimension would render as a misread surface or a flat plate.
+     */
+    public static boolean isMapDimension(Level level) {
         if (level == null) return true;
         return level.dimension() == Level.OVERWORLD || level.dimension() == Level.NETHER
                 || level.dimension() == Level.END;
+    }
+
+    /** True for the dimensions whose Voxy store the map knows how to draw. */
+    public boolean isMapDimension() {
+        return isMapDimension(Minecraft.getInstance().level);
     }
 
     /**
      * Per-dimension decoding rules: the overworld wants its true surface (a solid column reaching a
      * section ceiling is a buried slice), the nether drops the solid cap above the first air gap
      * (its bedrock roof), and the end locks void columns so coarse LODs cannot fill them.
+     * <p>{@code skipCeiling} is only a signal now: the Nether's visible height is computed by
+     * {@link NetherRoof} over the whole column, because a per-section decoder cannot see the stack
+     * above it. The {@code skipCeiling} branch in {@link #decodeSection} is kept for the legacy
+     * snapshot path, which the client no longer drives.</p>
      */
     public static final class DimensionRules {
         final boolean buriedRule;
@@ -2638,11 +2657,19 @@ public final class MapData {
         refreshDimensionRules();
         TrackOverlay.tick();
         Minecraft mc = Minecraft.getInstance();
-        boolean active = mc.player != null && isMapDimension();
-        if (!active) {
+        if (mc.player == null) {
             if (overworldActive) {
                 resetForNewWorld();
                 overworldActive = false;
+            }
+            return;
+        }
+        if (!isMapDimension()) {
+            // A modded dimension: the map only covers the vanilla three. The save has not changed,
+            // so drop just the previous dimension's tiles/state instead of a full world reset.
+            if (overworldActive) {
+                overworldActive = false;
+                dropPerDimensionState();
             }
             return;
         }
@@ -3003,96 +3030,53 @@ public final class MapData {
     }
 
     /**
-     * Keeps only the newest {@code cacheKeepCount} world caches and drops leftover {@code .tmp}
-     * files. A cache is never invalidated automatically (Voxy rewrites its storage constantly), so
-     * without this the directory would grow with every world that was ever opened, including
-     * worlds that have long been deleted.
+     * Keeps only the newest {@code cacheKeepCount} <em>worlds</em> and drops leftover {@code .tmp}
+     * files (see {@link CachePrune} for the grouping rules and why one world is several
+     * directories).
      *
-     * @param currentWorldDir the world cache directory in use right now: never deleted, even when
-     *                        it is older than the kept ones
+     * @param currentWorldDir the world cache directory in use right now: neither it nor any other
+     *                        dimension cache of the same save is deleted, even when that save is
+     *                        older than the kept ones
      */
     private static void pruneCaches(Path currentWorldDir) {
-        int keep = Math.max(1, VoxyMapConfig.CACHE_KEEP_COUNT.get());
-        try {
-            Path dir = cacheDir();
-            if (!Files.isDirectory(dir)) return;
-            // the old flat layout kept map.vxm/.vxc/.state in the cache root: drop those strays
-            try (var stream = Files.list(dir)) {
-                for (Path p : (Iterable<Path>) stream::iterator) {
-                    if (!Files.isRegularFile(p)) continue;
-                    String name = p.getFileName().toString();
-                    if (name.endsWith(".vxm") || name.endsWith(".vxc") || name.endsWith(".vxi")
-                            || name.endsWith(".state") || name.endsWith(".tmp")) {
-                        try {
-                            Files.deleteIfExists(p);
-                        } catch (Exception ignored) {
-                        }
-                    }
-                }
-            }
-            List<Path> worlds = new ArrayList<>();
-            try (var stream = Files.list(dir)) {
-                for (Path p : (Iterable<Path>) stream::iterator) {
-                    if (Files.isDirectory(p)) worlds.add(p);
-                }
-            }
-            if (worlds.size() <= keep) return;
-            worlds.sort((a, b) -> Long.compare(lastCacheWrite(b), lastCacheWrite(a)));
-            Path current = currentWorldDir == null ? null : currentWorldDir.toAbsolutePath();
-            int kept = 0;
-            for (Path world : worlds) {
-                if (current != null && world.toAbsolutePath().equals(current)) continue;
-                if (kept < keep) {
-                    kept++;
-                    continue;
-                }
-                deleteTree(world);
+        CachePrune.prune(cacheDir(), currentWorldDir, VoxyMapConfig.CACHE_KEEP_COUNT.get());
+    }
+
+    /**
+     * Records which Voxy storage a cache directory belongs to (used by {@link CachePrune}) and tags
+     * the other dimension caches of the same save once, so a dimension opened before this file
+     * existed is not pruned away as an unrelated world.
+     *
+     * <p>Only the storage path is recorded: the dimension id itself is not needed (the storage path
+     * already names the world and the dimension's directory) and asking for it would need a
+     * version-specific {@code ResourceKey} accessor.</p>
+     */
+    /**
+     * @return true when every dimension cache of this save is tagged afterwards (so pruning can
+     *         trust the grouping); false when the sibling listing failed, in which case an untagged
+     *         sibling would look like a separate world and could be pruned away
+     */
+    private static boolean writeWorldCacheMeta(Path storage) {
+        if (storage == null) return true;
+        CachePrune.writeMetaFile(worldCacheDir(storage), storage);
+        Path voxyRoot = storage.getParent() == null ? null : storage.getParent().getParent();
+        if (voxyRoot == null) return true;
+        try (var stream = Files.list(voxyRoot)) {
+            for (Path dimensionDir : (Iterable<Path>) stream::iterator) {
+                if (!Files.isDirectory(dimensionDir)) continue;
+                Path dimensionStorage = dimensionDir.resolve("storage");
+                if (!Files.isDirectory(dimensionStorage)) continue;
+                Path cacheDirOfDimension = worldCacheDir(dimensionStorage);
+                if (!Files.isDirectory(cacheDirOfDimension)) continue;   // never opened: no cache
+                if (Files.isRegularFile(cacheDirOfDimension.resolve(CachePrune.META_FILE))) continue;
+                CachePrune.writeMetaFile(cacheDirOfDimension, dimensionStorage);
             }
         } catch (Throwable ignored) {
+            return false;
         }
+        return true;
     }
 
-    /** Newest known write time of a world cache: legacy .vxm, the UI state file, or its tile dir. */
-    private static long lastCacheWrite(Path worldDir) {
-        long newest = 0L;
-        for (String name : new String[]{"map.vxm", "color.vxc", "state.properties"}) {
-            try {
-                Path f = worldDir.resolve(name);
-                if (Files.isRegularFile(f)) {
-                    newest = Math.max(newest, Files.getLastModifiedTime(f).toMillis());
-                }
-            } catch (Exception ignored) {
-            }
-        }
-        try {
-            Path tiles = worldDir.resolve("tiles");
-            if (Files.isDirectory(tiles)) {
-                newest = Math.max(newest, Files.getLastModifiedTime(tiles).toMillis());
-            }
-        } catch (Exception ignored) {
-        }
-        if (newest == 0L) {
-            try {
-                newest = Files.getLastModifiedTime(worldDir).toMillis();
-            } catch (Exception ignored) {
-            }
-        }
-        return newest;
-    }
-
-    private static void deleteTree(Path dir) {
-        try (var stream = Files.walk(dir)) {
-            List<Path> all = new ArrayList<>();
-            for (Path p : (Iterable<Path>) stream::iterator) all.add(p);
-            for (int i = all.size() - 1; i >= 0; i--) {
-                try {
-                    Files.deleteIfExists(all.get(i));
-                } catch (Exception ignored) {
-                }
-            }
-        } catch (Exception ignored) {
-        }
-    }
 
     private static Snapshot loadCache(Path storage) {
         try {
@@ -3139,6 +3123,10 @@ public final class MapData {
     private static Path findStorage() {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null) return null;
+        // A modded dimension is not mapped: resolve no storage for it, so the tile store, the
+        // snapshot lane, the liquid-id scan and the live hook all see "no data" instead of drawing
+        // that dimension's LODs as if it were the overworld.
+        if (!isMapDimension(mc.level)) return null;
         Path base = null;
         if (mc.getSingleplayerServer() != null) {
             base = mc.getSingleplayerServer().getWorldPath(LevelResource.ROOT).resolve("voxy");
@@ -3398,6 +3386,18 @@ public final class MapData {
         return d == null ? null : d.cols();
     }
 
+    /**
+     * Raw voxels of one compressed section: {@code data[(y << 10) | (z << 5) | x]}, {@code y} being
+     * the section-local Y. A LUT index past the table is expanded as air (the same meaning the
+     * column decoder gives it: nothing there).
+     *
+     * <p>Only the Nether roof rule uses this: it has to look at the whole column (solid runs and air
+     * gaps), not just at the first solid below a gap, so it cannot work on packed columns.</p>
+     */
+    static long[] decodeSectionVoxels(byte[] val) {
+        return SectionDecoder.voxels(val);
+    }
+
     public Path currentStoragePath() {
         return snapStorage;
     }
@@ -3410,105 +3410,21 @@ public final class MapData {
         return lodCap();
     }
 
-    private static Decoded decodeSection(long key, byte[] val, Set<Long> waterIds) {        byte[] d = decompress(val);
-        if (d == null || d.length < 16 + VOL * 2) return null;
-        ByteBuffer bb = ByteBuffer.wrap(d).order(ByteOrder.LITTLE_ENDIAN);
-        bb.getLong();
-        long meta = bb.getLong();
-        int lutSize = (int) (meta & 0xFFFF);
-        int base = 16;
-        int lutBase = base + VOL * 2;
-        if (lutSize <= 0 || lutSize > (1 << 16) || lutBase + lutSize * 8L > d.length) return null;
-        short[] idx = new short[VOL];
-        for (int i = 0; i < VOL; i++) idx[i] = bb.getShort(base + i * 2);
-        long[] lut = new long[lutSize];
-        for (int i = 0; i < lutSize; i++) lut[i] = bb.getLong(lutBase + i * 8);
-
-        int sy = (int) ((key << 4) >> 56);
-        int scale = 1 << (int) ((key >>> 60) & 0xF);
-        long airMask = ((1L << 20) - 1) << 27;
-        DimensionRules rules = dimensionRules();
-        boolean buriedRule = rules.buriedRule;
-        boolean skipCeiling = rules.skipCeiling;
-        long[] cols = new long[1024];
-        int fallbackCols = 0;
-        Arrays.fill(cols, LONG_EMPTY);
-        for (int c = 0; c < 1024; c++) {
-            int x = c & 31;
-            int z = c >> 5;
-            int topY = -1;
-            boolean topFluid = false;
-            int solidY = -1;
-            long topVox = 0;
-            boolean sawAir = false;
-            for (int y = 31; y >= 0; y--) {
-                int i = (y << 10) | (z << 5) | x;
-                int li = Short.toUnsignedInt(idx[i]);
-                if (li >= lutSize) continue;
-                long voxel = lut[li];
-                if ((voxel & airMask) == 0) {
-                    sawAir = true;
-                    continue;
-                }
-                boolean fluid = isWater(voxel, waterIds);
-                // nether: the solid cap above the first air gap is the roof, not terrain
-                if (skipCeiling && !sawAir) continue;
-                if (topY < 0) {
-                    topY = y;
-                    topFluid = fluid;
-                    topVox = voxel;
-                }
-                if (!fluid && y > solidY) solidY = y;
-                if (skipCeiling) break;
-            }
-            if (topY < 0 && solidY < 0) {
-                // all-air column: keep the "empty section" distinction the merge needs
-                cols[c] = VoxyMerge.EMPTY_COLUMN;
-                continue;
-            }
-            int topWorld = topY >= 0
-                    ? (topFluid ? (sy * 32 + topY) * scale + scale - 1 : (sy * 32 + topY) * scale)
-                    : NO_TOP;
-            // a solid column reaching the section ceiling is a buried slice, not terrain
-            if (buriedRule && topY >= 0 && topY == 31 && !topFluid) topWorld = NO_TOP;
-            // Use the voxel base for solid terrain: a lvl4 voxel covers 16 blocks, and its
-            // top would report y=79 for a flat y=64 surface. Water keeps the voxel top so the
-            // sea surface stays at the fluid height.
-            int solidWorld = solidY >= 0 ? (sy * 32 + solidY) * scale : NO_SOLID;
-            long out = (((long) (topWorld + 32768)) << 24) | ((solidWorld + 32768) & 0xFFFF);
-            if (topFluid) out |= (1L << 52);
-            out |= ((long) (((topVox >>> 47) & 0x1FF))) << 53;
-            // surface material class of the visible voxel (0 = unknown), see SurfaceClassTable
-            if (topY >= 0) {
-                int slot = SurfaceClassTable.INSTANCE.slotOf((topVox >>> 27) & ((1L << 20) - 1));
-                if (slot == 0) fallbackCols++;
-                out |= ((long) (slot & 0xFF)) << 40;
-            }
-            cols[c] = out;
-        }
-        if (fallbackCols > 0) {
+    private static Decoded decodeSection(long key, byte[] val, Set<Long> waterIds) {
+        SectionDecoder.Result r = SectionDecoder.columns(key, val, waterIds,
+                dimensionRules.buriedRule, dimensionRules.skipCeiling,
+                id -> SurfaceClassTable.INSTANCE.slotOf(id));
+        if (r == null) return null;
+        if (r.fallbackCols() > 0) {
             // Diagnostic: sections decoded before the id_mappings class table was published bake the
             // FALLBACK grey slot into their pixels (recolouring cannot fix it, the tile must be
             // decoded again). Should stay at 0 with the mapping-ready gate in LiveTileStore.
             MapPerf.INSTANCE.fallbackSections.increment();
-            MapPerf.INSTANCE.fallbackColumns.add(fallbackCols);
+            MapPerf.INSTANCE.fallbackColumns.add(r.fallbackCols());
         }
-        return new Decoded(key, cols);
+        return new Decoded(key, r.cols());
     }
 
-    private static byte[] decompress(byte[] in) {
-        try {
-            long sz = Zstd.getFrameContentSize(in);
-            if (sz > 0 && sz < 50_000_000) return Zstd.decompress(in, (int) sz);
-            try (com.github.luben.zstd.ZstdInputStream z = new com.github.luben.zstd.ZstdInputStream(new ByteArrayInputStream(in))) {
-                ByteArrayOutputStream bos = new ByteArrayOutputStream(700_000);
-                z.transferTo(bos);
-                return bos.toByteArray();
-            }
-        } catch (Exception e) {
-            return null;
-        }
-    }
 
     /**
      * Scans {@code id_mappings}: liquid ids, biome names and the block-state material-class table.
@@ -3796,67 +3712,80 @@ public final class MapData {
             done.accept(null);
         }
     }
-    /** Writes the most recently rendered map as a PNG. */
+    /**
+     * Writes the map as a PNG (tile composite in 2D mode, the last rendered frame otherwise).
+     *
+     * <p>Uses {@link PngWriter} instead of {@code ImageIO}: an explored world covers far more pixels
+     * than a single {@code BufferedImage} can hold (13000x13000 = 700 MiB of RGBA), and the previous
+     * hard 64 Mpx cap made every export of a real map fail silently.</p>
+     */
     public boolean exportPng(java.nio.file.Path out) {
-        ColorFrame f = colorFrame;
-        if ((f == null || f.width <= 0 || f.height <= 0) && isTile2DMode()) {
-            return exportTilePng(out);
-        }
-        if (f == null || f.width <= 0 || f.height <= 0) return false;
-        int[] rgb = f.rgb;
-        int w = f.width, h = f.height;
         try {
+            if (isTile2DMode()) return exportTilePng(out);
+            ColorFrame f = colorFrame;
+            if (f == null || f.width <= 0 || f.height <= 0) return exportFailed("no rendered frame");
+            int w = f.width, h = f.height;
+            int[] rgb = f.rgb;
             java.nio.file.Files.createDirectories(out.getParent());
-            java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_RGB);
-            img.setRGB(0, 0, w, h, rgb, 0, w);
-            javax.imageio.ImageIO.write(img, "png", out.toFile());
+            PngWriter.write(out, w, h, (y, rgba) -> {
+                int row = y * w;
+                for (int x = 0; x < w; x++) PngWriter.putArgb(rgba, x * 4, rgb[row + x]);
+            });
             return true;
         } catch (Throwable t) {
-            return false;
+            t.printStackTrace();
+            return exportFailed(t.getClass().getSimpleName() + ": " + t.getMessage());
         }
     }
 
-    /** Tile-native PNG export: composites the currently loaded tile colours. */
+    /** Tile-native PNG export: composites the currently loaded tile colours, row by row. */
     private boolean exportTilePng(java.nio.file.Path out) {
         LiveTileStore live = liveTiles;
-        if (live == null || !live.hasBounds()) return false;
+        if (live == null || !live.hasBounds()) return exportFailed("no tile bounds to export");
         int minTx = live.minTileX(), maxTx = live.maxTileX();
         int minTz = live.minTileZ(), maxTz = live.maxTileZ();
         long wpx = (long) (maxTx - minTx + 1) * LiveTileStore.TILE_PIXELS;
         long hpx = (long) (maxTz - minTz + 1) * LiveTileStore.TILE_PIXELS;
-        if (wpx <= 0 || hpx <= 0 || wpx * hpx > 64_000_000L) return false;
-        int w = (int) wpx, h = (int) hpx;
+        if (wpx <= 0 || hpx <= 0) return exportFailed("empty tile bounds");
+        if (wpx > PngWriter.MAX_SIDE || hpx > PngWriter.MAX_SIDE || wpx * hpx > PngWriter.MAX_PIXELS) {
+            return exportFailed("image too large: " + wpx + "x" + hpx + " (" + (wpx * hpx / 1_000_000L) + " Mpx)");
+        }
+        // One lookup pass instead of a per-row scan over every resident tile.
+        java.util.HashMap<Long, LiveTileStore.LiveTile> resident = new java.util.HashMap<>();
+        for (LiveTileStore.LiveTile tile : live.tilesView()) {
+            if (tile.rgb != null) resident.put(tileKey(tile.tx, tile.tz), tile);
+        }
         try {
             java.nio.file.Files.createDirectories(out.getParent());
-            java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(w, h,
-                    java.awt.image.BufferedImage.TYPE_INT_ARGB);
-            int[] argb;
-            var buffer = img.getRaster().getDataBuffer();
-            if (buffer instanceof java.awt.image.DataBufferInt intBuffer) {
-                argb = intBuffer.getData();
-            } else {
-                argb = new int[w * h];
-            }
-            for (LiveTileStore.LiveTile tile : live.tilesView()) {
-                int[] rgb = tile.rgb;
-                if (rgb == null) continue;
-                int ox = (tile.tx - minTx) * LiveTileStore.TILE_PIXELS;
-                int oz = (tile.tz - minTz) * LiveTileStore.TILE_PIXELS;
-                if (ox < 0 || oz < 0 || ox + LiveTileStore.TILE_PIXELS > w
-                        || oz + LiveTileStore.TILE_PIXELS > h) continue;
-                for (int z = 0; z < LiveTileStore.TILE_PIXELS; z++) {
-                    System.arraycopy(rgb, z * LiveTileStore.TILE_PIXELS,
-                            argb, (oz + z) * w + ox, LiveTileStore.TILE_PIXELS);
+            PngWriter.write(out, (int) wpx, (int) hpx, (y, rgba) -> {
+                int tz = minTz + y / LiveTileStore.TILE_PIXELS;
+                int lz = y % LiveTileStore.TILE_PIXELS;
+                for (int tx = minTx; tx <= maxTx; tx++) {
+                    LiveTileStore.LiveTile tile = resident.get(tileKey(tx, tz));
+                    if (tile == null) continue;
+                    int[] rgb = tile.rgb;
+                    int rowBase = lz * LiveTileStore.TILE_PIXELS;
+                    int outBase = (tx - minTx) * LiveTileStore.TILE_PIXELS * 4;
+                    for (int x = 0; x < LiveTileStore.TILE_PIXELS; x++) {
+                        PngWriter.putArgb(rgba, outBase + x * 4, rgb[rowBase + x]);
+                    }
                 }
-            }
-            if (!(buffer instanceof java.awt.image.DataBufferInt)) {
-                img.setRGB(0, 0, w, h, argb, 0, w);
-            }
-            javax.imageio.ImageIO.write(img, "png", out.toFile());
+            });
             return true;
         } catch (Throwable t) {
-            return false;
+            t.printStackTrace();
+            return exportFailed(t.getClass().getSimpleName() + ": " + t.getMessage());
         }
+    }
+
+    /** Same tile key packing as LiveTileStore (tx in the high 32 bits, tz in the low ones). */
+    private static long tileKey(int tx, int tz) {
+        return ((long) tx << 32) ^ (tz & 0xFFFFFFFFL);
+    }
+
+    private static boolean exportFailed(String reason) {
+        System.err.println("[voxymap] PNG export failed: " + reason);
+        return false;
     }
 
     /** Release all map textures (frees ~560 MB of VRAM when the map is closed). */
@@ -3969,6 +3898,12 @@ public final class MapData {
                 && (tile2dStorage == null ? storage == null : tile2dStorage.equals(storage))) {
             return current;
         }
+        // Leaving a dimension: Voxy keeps one storage per dimension, so every piece of state that
+        // was decoded from the previous store (liquid ids, biome names, labels, tiles, GPU meshes)
+        // would be wrong for this one. The store itself is dropped by dropPerDimensionState().
+        boolean dimensionSwitch = current != null && tile2dStorage != null && !tile2dStorage.equals(storage);
+        if (dimensionSwitch) dropPerDimensionState();
+        current = liveTiles;
         if (current != null) current.dispose();
         Path cache = storage == null ? null
                 : worldCacheDir(storage).resolve("tiles").resolve("pb" + pb);
@@ -3984,7 +3919,17 @@ public final class MapData {
         biomeContentVersion = next.contentVersion();
         lastBiomeRefreshMs = System.currentTimeMillis();
         tile2dStorage = storage;
-        if (storage != null) pruneCaches(worldCacheDir(storage));
+        // Name the storage this cache belongs to before pruning: pruning groups the dimension
+        // caches of one save, and an untagged directory looks like a world of its own.
+        boolean firstVisit = storage == null || storagesSeenThisSession.add(storage);
+        if (storage != null) {
+            // Prune only when the grouping is trustworthy: with an untagged sibling (listing
+            // failed) CachePrune would treat that dimension as a world of its own and could delete
+            // the other dimension caches of the current save.
+            if (writeWorldCacheMeta(storage)) {
+                pruneCaches(worldCacheDir(storage));
+            }
+        }
         invalidateTileBiomeCache();
         // Freshness after open: the cheap snapshot reopen runs shortly after the first frames
         // (new writes become readable). A full index rebuild is only scheduled when the on-disk
@@ -3992,10 +3937,46 @@ public final class MapData {
         long nowOpen = System.currentTimeMillis();
         tileRescanNeeded = false;
         tileReopenAtMs = nowOpen + 2_000L;
-        tileResyncAtMs = next.sourceIndexFromStaleCache() ? nowOpen + 3_000L : 0L;
+        // The on-disk section index belongs to this storage and is reused as-is. A background key
+        // scan is only worth it on the first visit in this session (the game may have been closed
+        // while Voxy was still writing); another dimension cannot have changed this store, and
+        // rescanning a multi-hundred-MB store made a plain dimension round trip feel like a reload.
+        // First visit: a stale on-disk index is checked right away. A revisit keeps the periodic
+        // 2-minute safety net armed (it is the only fallback when the live-section hook cannot
+        // attach), it just skips the immediate rescan.
+        tileResyncAtMs = firstVisit && next.sourceIndexFromStaleCache()
+                ? nowOpen + 3_000L : nowOpen + 120_000L;
         lastTileRescanMs = 0L;
         ensureWaterIdsAsync();
         return next;
+    }
+
+    /**
+     * Drops the state that belongs to the dimension the map was showing.
+     *
+     * <p>Voxy keeps one RocksDB per world <em>and</em> dimension, and the block-state ids in its
+     * {@code id_mappings} table are assigned per store: measured on a real save, the overworld maps
+     * {@code minecraft:water} to ids 70/82-85/138-141 while the nether store has <b>no</b> water
+     * entry at all. Carrying the loaded set across a dimension change therefore either painted
+     * random nether blocks as water or — after logging in inside the nether — left the overworld's
+     * oceans dry. Every other table here is keyed by the same store identity.</p>
+     */
+    private void dropPerDimensionState() {
+        // legacy snapshot lane (unreachable, but keep it consistent): per storage
+        snap = null;
+        snapStorage = null;
+        sectionIndex = null;
+        pendingBuiltIndex = null;
+        colorFrame = null;
+        lastRenderedStyle = null;
+        dropAnalysisCaches();
+        // liquid ids and biome names come from this dimension's id_mappings
+        waterIdsLoaded = false;
+        waterIdsCache = Set.of();
+        // resident tiles (and their textures) plus the GPU terrain are per dimension as well; the
+        // meshes are keyed by tile coordinates, which repeat between dimensions
+        releaseLiveTiles();
+        clearGpu3DTiles();
     }
 
     /**
@@ -4085,6 +4066,7 @@ public final class MapData {
         waterIdsLoading = true;
         mappingScanStartedMs = System.currentTimeMillis();
         final boolean drop = dropAll;
+        final Path scanStorage = storage;
         loader.submit(() -> {
             List<Object> handles = new ArrayList<>();
             Object db = null;
@@ -4097,6 +4079,14 @@ public final class MapData {
                         // Mapping scan failed: leave waterIdsLoaded=false so a later refresh retries
                         // instead of rendering every liquid as dry forever.
                         System.err.println("[voxymap] id_mappings scan failed; liquid ids will retry");
+                    } else if (tile2dStorage != null && !scanStorage.equals(tile2dStorage)) {
+                        // The dimension changed while this scan was running. Block-state ids are
+                        // assigned per store, so this table belongs to the dimension we left:
+                        // publishing it would decode the new dimension with the old liquid ids.
+                        // waterIdsLoaded stays false and the new dimension's own scan takes over.
+                        if (TileTrace.enabled()) {
+                            TileTrace.stage(-1, -1, "mappings_stale_dimension", "");
+                        }
                     } else {
                         tileBiomeNames = names;
                         biomeKeyCache.clear();
@@ -4174,6 +4164,14 @@ public final class MapData {
      * instead of leaving them grey until a manual refresh.
      */
     public void onFallbackDecoded() {
+        Minecraft mc = Minecraft.getInstance();
+        if (!mc.isSameThread()) {
+            // The live-section worker can hit a FALLBACK-slot section; everything below reads client
+            // state (findStorage / mc.level), so bounce it to the client thread instead of racing a
+            // world teardown.
+            mc.execute(this::onFallbackDecoded);
+            return;
+        }
         if (DEBUG_DISABLE_FALLBACK_FIX) return;
         long now = System.currentTimeMillis();
         if (waterIdsLoading) return;
@@ -4201,6 +4199,7 @@ public final class MapData {
      */
     public void noteDirtySection(long key) {
         if (pendingDirtyOverflow) return;
+        if (!isMapDimension()) return;
         int lvl = (int) ((key >>> 60) & 0xF);
         int scale = 1 << lvl;
         int sx = (int) ((key << 36) >> 40);
@@ -4261,6 +4260,9 @@ public final class MapData {
     /** Consumer for the Voxy live-section bridge (called on its worker thread). */
     public void onLiveSection(long key, long[] raw) {
         if (!VoxyMapConfig.LIVE_TILES.get()) return;
+        // A modded dimension is not mapped; its sections must never reach the tile pixels (the store
+        // for such a dimension has no source, so a live merge would be the only thing drawing it).
+        if (!isMapDimension()) return;
         lastLiveSectionMs = System.currentTimeMillis();
         MapPerf.INSTANCE.liveSections.increment();
         LiveTileStore store = liveTiles;
@@ -4295,6 +4297,127 @@ public final class MapData {
         pendingDirtyOverflow = false;
         if (current != null) current.dispose();
     }
+    // ------------------------------------------------------- hovered biome highlight
+
+    private final AtomicInteger hoverGen = new AtomicInteger();
+    private volatile int hoverBiomeId;
+    private volatile boolean hoverActive;
+    private volatile int hoverVersion;
+    private volatile java.util.Set<Long> hoverTiles = java.util.Set.of();
+    private volatile Snapshot hoverCoarse;
+    private volatile int hoverCoarseVersion = -1;
+    private volatile long hoverNextAtMs;
+    private volatile int hoverPendingX = Integer.MIN_VALUE, hoverPendingZ = Integer.MIN_VALUE;
+
+    /** True while a biome is highlighted (the biome overlay draws the tint per tile). */
+    public boolean hoverActive() {
+        return hoverActive;
+    }
+
+    public int hoverBiomeId() {
+        return hoverBiomeId;
+    }
+
+    /** Identity of the current highlight (0 = none); the 3D atlas keys off this. */
+    public int hoverToken() {
+        return hoverActive ? hoverBiomeId + 1 : 0;
+    }
+
+    public int hoverHighlightVersion() {
+        return hoverVersion;
+    }
+
+    /** Tiles that contain at least one pixel of the highlighted biome (texture/atlas refresh set). */
+    public java.util.Set<Long> hoverAffectedTiles() {
+        return hoverTiles;
+    }
+
+    /**
+     * Highlights every loaded pixel of the biome under the cursor (biome overlay only).
+     *
+     * <p>The tint is baked into the same per-tile texture that draws the biome border, so nothing is
+     * drawn as a separate overlay quad: the 2D path cannot drift out of alignment and the highlight
+     * costs nothing per frame. Only the tiles that contain the biome (old set + new set) are marked
+     * for a texture rebuild; the 3D atlas compares the biome id directly.</p>
+     */
+    public void updateHoverHighlight(final int worldX, final int worldZ) {
+        LiveTileStore live = liveTiles;
+        if (!biomeOverlay || live == null || !live.hasBounds()) {
+            clearHoverHighlight();
+            return;
+        }
+        if (worldX == hoverPendingX && worldZ == hoverPendingZ) return;
+        long now = System.currentTimeMillis();
+        if (now < hoverNextAtMs) return;
+        hoverPendingX = worldX;
+        hoverPendingZ = worldZ;
+        hoverNextAtMs = now + 150L;
+        final int pb = Math.max(1, live.pixelBlocks());
+        final long minWX = live.tileMinWX(0), minWZ = live.tileMinWZ(0);
+        int gpx = (int) Math.floorDiv(worldX - minWX, pb);
+        int gpz = (int) Math.floorDiv(worldZ - minWZ, pb);
+        LiveTileStore.LiveTile probe = live.get(gpx >> 8, gpz >> 8);
+        if (probe == null || probe.pixels == null) {
+            clearHoverHighlight();
+            return;
+        }
+        final int biome = biomeOf(probe.pixels[((gpz & 255) << 8) | (gpx & 255)]);
+        if (hoverActive && biome == hoverBiomeId) return;
+        final int gen = hoverGen.incrementAndGet();
+        loader.submit(() -> {
+            try {
+                Snapshot coarse = hoverCoarse;
+                int version = live.biomeVersion();
+                if (coarse == null || hoverCoarseVersion != version) {
+                    coarse = live.buildCoarseBiomeSnapshot(0, tileBiomeNames);
+                    if (coarse == null) return;
+                    hoverCoarse = coarse;
+                    hoverCoarseVersion = version;
+                }
+                final Snapshot grid = coarse;
+                final int step = Math.max(1, grid.pixelBlocks);
+                long tileBlocks = (long) LiveTileStore.TILE_PIXELS * pb;
+                java.util.HashSet<Long> affected = new java.util.HashSet<>();
+                for (int z = 0; z < grid.height; z++) {
+                    int tz = (int) Math.floorDiv(grid.minWZ + (long) z * step, tileBlocks);
+                    int row = z * grid.width;
+                    for (int x = 0; x < grid.width; x++) {
+                        long packed = grid.pixels[row + x];
+                        if (packed == VoxyMerge.LONG_EMPTY || biomeOf(packed) != biome) continue;
+                        int tx = (int) Math.floorDiv(grid.minWX + (long) x * step, tileBlocks);
+                        affected.add(((long) tx << 32) ^ (tz & 0xFFFFFFFFL));
+                    }
+                }
+                final java.util.Set<Long> finalAffected = affected;
+                Minecraft.getInstance().execute(() -> {
+                    if (gen != hoverGen.get()) return;
+                    java.util.HashSet<Long> refresh = new java.util.HashSet<>(hoverTiles);
+                    refresh.addAll(finalAffected);
+                    hoverBiomeId = biome;
+                    hoverActive = true;
+                    hoverTiles = finalAffected;
+                    hoverVersion++;
+                    live.invalidateHoverTextures(refresh);
+                });
+            } catch (Throwable t) {
+                t.printStackTrace();
+            }
+        });
+    }
+
+    public void clearHoverHighlight() {
+        if (!hoverActive) return;
+        hoverGen.incrementAndGet();
+        hoverActive = false;
+        hoverBiomeId = 0;
+        hoverPendingX = Integer.MIN_VALUE;
+        hoverPendingZ = Integer.MIN_VALUE;
+        java.util.Set<Long> old = hoverTiles;
+        hoverTiles = java.util.Set.of();
+        hoverVersion++;
+        LiveTileStore live = liveTiles;
+        if (live != null) live.invalidateHoverTextures(old);
+    }
     /** Build the 1-bit biome boundary mask + labels on the loader thread (overlay only). */
     /**
      * Stable label set: labels are computed once over the whole loaded tile store and keep their
@@ -4309,13 +4432,6 @@ public final class MapData {
         if (biomeLabelsGlobalReady && biomeLabelsGlobalVersion == version) return;
         long now = System.currentTimeMillis();
         if (!biomeLabelsLikelyVisible(live)) return;
-        if (!biomeLabelsFullAllowed(live)) {
-            // B2: a whole-store snapshot would exceed the label budget. Fall back to the bounded
-            // viewport region path instead of silently freezing the labels (biomeLabelsFullAllowed
-            // re-evaluates every call, so a store that shrinks again gets the full path back).
-            ensureBiomeLabelsViewportFallback(live);
-            return;
-        }
         if (now < nextBiomeFullAttemptMs) {
             // a previous whole-store build failed or was too large: keep the labels alive through
             // the bounded viewport path while the full build backs off
@@ -4330,20 +4446,29 @@ public final class MapData {
         final Map<Integer, String> names = tileBiomeNames;
         loader.submit(() -> {
             try {
-                Snapshot s = live.buildSnapshot(names);
+                Snapshot s = biomeLabelsFullAllowed(live) ? live.buildSnapshot(names) : null;
                 if (s == null || (long) s.width * s.height > BIOME_LABEL_MAX_PIXELS) {
-                    // too large for a full label pass: back off, the next calls use the viewport
-                    // fallback above instead of resubmitting this build every frame
+                    // The full-resolution store does not fit the label budget. A viewport-clipped
+                    // snapshot used to be the fallback, but a region cut by the clip is anchored
+                    // differently depending on where the clip sits, which made labels slide while
+                    // panning. Sample the whole store coarsely instead: the anchors are then a pure
+                    // function of the stored data.
+                    s = live.buildCoarseBiomeSnapshot(0, names);
+                }
+                if (s == null) {
                     nextBiomeFullAttemptMs = System.currentTimeMillis() + 5_000L;
                     buildingBiome.set(false);
                     return;
                 }
-                int[] labels = buildBiomeLabels(s);
-                int offX = (int) Math.floorDiv(s.minWX, s.pixelBlocks);
-                int offZ = (int) Math.floorDiv(s.minWZ, s.pixelBlocks);
+                int pbStore = Math.max(1, live.pixelBlocks());
+                int[] labels = buildBiomeLabels(s, scaledLabelMinArea(s.pixelBlocks, pbStore));
+                // snapshot pixels -> map pixels (1 map pixel = store pixelBlocks blocks); the coarse
+                // path has a much larger s.pixelBlocks, so both paths share this conversion
                 for (int i = 0; i + 2 < labels.length; i += 3) {
-                    labels[i] += offX;
-                    labels[i + 1] += offZ;
+                    long wx = s.minWX + (long) labels[i] * s.pixelBlocks;
+                    long wz = s.minWZ + (long) labels[i + 1] * s.pixelBlocks;
+                    labels[i] = (int) Math.floorDiv(wx, pbStore);
+                    labels[i + 1] = (int) Math.floorDiv(wz, pbStore);
                 }
                 final int[] finalLabels = labels;
                 // deliberately no `final Snapshot snapshot = s` capture: the pixel array must be
@@ -4752,6 +4877,14 @@ public final class MapData {
      * id is decoded from the packed pixel on demand instead.</p>
      */
     private static int[] buildBiomeLabels(Snapshot s) {
+        return buildBiomeLabels(s, 0);
+    }
+
+    /**
+     * @param minAreaPx threshold in <em>snapshot</em> pixels, or 0 to use the configured value
+     *                  (which is expressed in map pixels, i.e. store {@code pixelBlocks} squares)
+     */
+    private static int[] buildBiomeLabels(Snapshot s, int minAreaPx) {
         int w = s.width, h = s.height;
         long[] pixels = s.pixels;
         int n = w * h;
@@ -4761,7 +4894,7 @@ public final class MapData {
         int[] bq = new int[n];
         int[] labels = new int[3 * 128];
         int labelCount = 0;
-        int minArea = Math.max(1, VoxyMapConfig.BIOME_LABEL_MIN_AREA.get());
+        int minArea = minAreaPx > 0 ? minAreaPx : Math.max(1, VoxyMapConfig.BIOME_LABEL_MIN_AREA.get());
         for (int st = 0; st < n; st++) {
             if (visited[st] || pixels[st] == LONG_EMPTY) continue;
             int qh = 0, qt = 0;
@@ -4794,6 +4927,20 @@ public final class MapData {
             }
         }
         return Arrays.copyOf(labels, labelCount * 3);
+    }
+
+    /**
+     * The configured label min-area is in map pixels (one map pixel covers {@code storeBlocks}
+     * blocks), but a coarse label snapshot pixel covers {@code snapshotBlocks} blocks. Comparing the
+     * raw value against the coarse component size applied a stricter filter by the area ratio: with
+     * an 8-block stride the 600 px default became 600 coarse pixels = 38,400 blocks^2, which dropped
+     * biomes that are plainly large enough. Divide by the ratio so the visible threshold is the same
+     * on both grids.
+     */
+    private static int scaledLabelMinArea(int snapshotBlocks, int storeBlocks) {
+        int cfg = Math.max(1, VoxyMapConfig.BIOME_LABEL_MIN_AREA.get());
+        int ratio = Math.max(1, snapshotBlocks / Math.max(1, storeBlocks));
+        return (int) Math.max(1, cfg / ((long) ratio * ratio));
     }
 
     /**
@@ -4945,11 +5092,13 @@ public final class MapData {
         for (int start = 0; start < w * h; start++) {
             if (!contourRaw[start] || seen[start]) continue;
             int qh = 0, qt = 0;
+            boolean touchesEdge = false;
             stack[qt++] = start;
             seen[start] = true;
             while (qh < qt) {
                 int idx = stack[qh++];
                 int x = idx % w, z = idx / w;
+                if (x == 0 || z == 0 || x == w - 1 || z == h - 1) touchesEdge = true;
                 for (int dz = -1; dz <= 1; dz++) {
                     int zz = z + dz;
                     if (zz < 0 || zz >= h) continue;
@@ -4964,7 +5113,12 @@ public final class MapData {
                     }
                 }
             }
-            if (qt >= minContourArea) {
+            // A component that reaches the window edge is truncated by the window, not noise. The tile
+            // pass uses a 272x272 window (256 + an 8px neighbour halo), so a contour line crossing a
+            // tile border is cut there; dropping such a component by area made the line stop dead at
+            // the border (measured on real tiles: 10% of the border contour pixels were lost, and the
+            // same line then reappeared in the neighbouring tile only if its half was long enough).
+            if (touchesEdge || qt >= minContourArea) {
                 for (int k = 0; k < qt; k++) contour[stack[k]] = true;
             }
         }
@@ -5975,5 +6129,9 @@ public final class MapData {
 
 
 }
+
+
+
+
 
 

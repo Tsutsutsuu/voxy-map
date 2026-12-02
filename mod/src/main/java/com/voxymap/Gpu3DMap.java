@@ -734,6 +734,11 @@ public final class Gpu3DMap {
                               int pb, int sea, double vscale) {
         long stamp = ((long) tile.version << 32) ^ (tile.coloredVersion & 0xFFFFFFFFL);
         stamp = stamp * 31L + tile.colorStyleHash;
+        // Tile coordinates repeat between dimensions, and a fresh store starts its per-tile
+        // versions at the same values, so the store identity has to be part of the stamp: without
+        // it a mesh built for the overworld could be kept after switching to the nether (the two
+        // dimensions share the (tx,tz) key space).
+        stamp = stamp * 31L + live.identity();
         // Geometry also depends on these globals; without them a config change (map scale, sea
         // level, vertical scale) would keep the old mesh forever.
         stamp = stamp * 31L + (Long.rotateLeft(Double.doubleToLongBits(vscale), 17) ^ (long) pb);
@@ -758,16 +763,34 @@ public final class Gpu3DMap {
     private static long overlayKey() {
         // Edge pixels are derived per tile, so only the toggle state matters. There is no
         // viewport-sized biome edge texture to rebuild as the 3D camera moves.
+        long hover = MapData.INSTANCE.isBiomeOverlay()
+                ? (MapData.INSTANCE.hoverHighlightVersion() & 0xFFFF_FFFFL) << 8 : 0L;
         return (MapData.INSTANCE.isBiomeOverlay() ? 1L : 0L)
-                | (VoxyMapConfig.ADVANCED_3D_RENDER.get() ? 2L : 0L);
+                | (VoxyMapConfig.ADVANCED_3D_RENDER.get() ? 2L : 0L)
+                | hover;
     }
+
+    /** Tile keys whose atlas cell carried the previous highlight (refreshed when it moves). */
+    private static final java.util.Set<Long> HOVER_REFRESH = new java.util.HashSet<>();
 
     private static void refreshOverlayTextures(LiveTileStore live) {
         long key = overlayKey();
         if (key != lastOverlayKey) {
+            // Only the hovered biome region changed: rebuild the cells that carried the old
+            // highlight plus the new ones, not the whole atlas.
+            boolean onlyHover = (key & 0xFFL) == (lastOverlayKey & 0xFFL) && lastOverlayKey != Long.MIN_VALUE;
             lastOverlayKey = key;
             TEXTURE_REFRESH.clear();
-            TEXTURE_REFRESH.addAll(TILES.keySet());
+            if (onlyHover) {
+                TEXTURE_REFRESH.addAll(HOVER_REFRESH);
+                HOVER_REFRESH.clear();
+                HOVER_REFRESH.addAll(MapData.INSTANCE.hoverAffectedTiles());
+                TEXTURE_REFRESH.addAll(HOVER_REFRESH);
+            } else {
+                TEXTURE_REFRESH.addAll(TILES.keySet());
+                HOVER_REFRESH.clear();
+                HOVER_REFRESH.addAll(MapData.INSTANCE.hoverAffectedTiles());
+            }
         }
         if (TEXTURE_REFRESH.isEmpty()) return;
         var encoder = CommandEncoder.create();
@@ -1724,6 +1747,7 @@ public final class Gpu3DMap {
                                           LiveTileStore live) {
         MapData data = MapData.INSTANCE;
         boolean biomes = data.isBiomeOverlay();
+        int hoverBiome = data.hoverActive() ? data.hoverBiomeId() : -1;
         long[] pixels = tile.pixels;
         LiveTileStore.LiveTile right = biomes && live != null ? live.get(tile.tx + 1, tile.tz) : null;
         LiveTileStore.LiveTile bottom = biomes && live != null ? live.get(tile.tx, tile.tz + 1) : null;
@@ -1765,6 +1789,19 @@ public final class Gpu3DMap {
                             b = (b * (255 - alpha) + 0xCC * alpha) / 255;
                             c = (0xFF << 24) | (r << 16) | (g << 8) | b;
                         }
+                    }
+                }
+                if (hoverBiome >= 0 && pixels != null) {
+                    // "all pixels of the hovered biome": compare the id directly, no mask needed
+                    long hoverPacked = pixels[row + x];
+                    if (hoverPacked != VoxyMerge.LONG_EMPTY
+                            && (int) ((hoverPacked >>> 53) & 0x1FF) == hoverBiome) {
+                        int hr = (c >> 16) & 0xFF, hg = (c >> 8) & 0xFF, hb = c & 0xFF;
+                        int ha = 64;
+                        hr = (hr * (255 - ha)) / 255;
+                        hg = (hg * (255 - ha) + 0xFF * ha) / 255;
+                        hb = (hb * (255 - ha) + 0xCC * ha) / 255;
+                        c = (0xFF << 24) | (hr << 16) | (hg << 8) | hb;
                     }
                 }
                 cell.put((byte) ((c >> 16) & 0xFF));

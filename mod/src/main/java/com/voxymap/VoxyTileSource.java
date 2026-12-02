@@ -184,7 +184,12 @@ public final class VoxyTileSource {
         requestGeneration.incrementAndGet();
     }
 
-    public void request(int tx, int tz, Consumer<long[]> callback) {
+    /** Tile callback: the decoded pixels (null = no data) and the index signature the build used. */
+    public interface TileCallback {
+        void accept(long[] pixels, long signature);
+    }
+
+    public void request(int tx, int tz, TileCallback callback) {
         if (closed.get()) return;
         final int generation = requestGeneration.get();
         final long submittedNs = System.nanoTime();
@@ -198,7 +203,7 @@ public final class VoxyTileSource {
     }
 
     private void requestOnWorker(int tx, int tz, int generation, long submittedNs,
-                                 Consumer<long[]> callback) {
+                                 TileCallback callback) {
         if (closed.get() || generation != requestGeneration.get()) return;
         final long workNs = System.nanoTime();
         if (TileTrace.enabled()) {
@@ -206,6 +211,7 @@ public final class VoxyTileSource {
         }
         try {
             long[] pixels;
+            long signature = 0L;
             // A read lock keeps the DB connection alive for the whole decode; the reopen in
             // invalidateIndex() waits for it, so a decode can never read a closed handle.
             dbLock.readLock().lock();
@@ -213,6 +219,11 @@ public final class VoxyTileSource {
                 ensureIndex();
                 if (generation != requestGeneration.get()) return;
                 pixels = buildTile(tx, tz);
+                // Sample the index signature the build actually used. The background scan swaps
+                // byTile under this same write lock, so it cannot land between these two reads.
+                // Sampling it in the callback instead let a tile built from the old index adopt the
+                // new signature and never be re-queried.
+                signature = tileKeySignature(tx, tz);
             } finally {
                 dbLock.readLock().unlock();
             }
@@ -221,13 +232,14 @@ public final class VoxyTileSource {
                         "pixels=" + (pixels == null ? "null" : String.valueOf(pixels.length)));
             }
             if (closed.get() || generation != requestGeneration.get()) return;
-            Minecraft.getInstance().execute(() -> callback.accept(pixels));
+            final long sig = signature;
+            Minecraft.getInstance().execute(() -> callback.accept(pixels, sig));
         } catch (Throwable t) {
             if (generation == requestGeneration.get()) {
                 if (TileTrace.enabled()) {
                     TileTrace.stage(tx, tz, "src_error", t.getClass().getSimpleName());
                 }
-                Minecraft.getInstance().execute(() -> callback.accept(null));
+                Minecraft.getInstance().execute(() -> callback.accept(null, 0L));
             }
         }
     }
@@ -257,44 +269,96 @@ public final class VoxyTileSource {
             drainPendingLiveKeys();
             return;
         }
-        final long indexStartNs = System.nanoTime();
-        if (TileTrace.enabled()) TileTrace.stage(-1, -1, "index_scan_start", "pb=" + pixelBlocks);
-        long signature = RocksBridge.latestSequence(db);
-        if (signature < 0) signature = storageSignature();
-        if (loadIndexCache(signature)) {
-            indexed = true;
-            lastIndexScanNanos = 0L; // came from the disk cache: a fresh close/reopen is cheap
-            drainPendingLiveKeys();
-            return;
-        }
-        // Build the index into a fresh map and swap it in at the end: decodes in flight keep using
-        // the previous snapshot instead of being cancelled by an in-place clear().
-        final java.util.concurrent.ConcurrentHashMap<Long, KeyList> built =
-                new java.util.concurrent.ConcurrentHashMap<>();
-        Object it = RocksBridge.newIterator(db, sectionsHandle);
-        try {
-            RocksBridge.seekToFirst(it);
-            while (RocksBridge.isValid(it)) {
-                byte[] kb = RocksBridge.key(it);
-                if (kb != null && kb.length == 8) {
-                    long key = ByteBuffer.wrap(kb).order(ByteOrder.BIG_ENDIAN).getLong();
-                    addKeyTo(built, key);
+        // One rebuild at a time: the background scan swaps byTile too. If it is already running,
+        // wait for it (bounded) instead of building a second, older map on top of it.
+        boolean ownGate = scanInFlight.compareAndSet(false, true);
+        if (!ownGate) {
+            // A background scan is running. Give it a moment to publish, then scan on our own: the
+            // synchronous scan of an already-warm DB takes ~90 ms, so parking the whole io pool here
+            // for seconds (the old 10 s wait) stalled every decode - that was the multi-second freeze
+            // when entering a freshly generated dimension.
+            for (int i = 0; i < 8 && !closed.get() && !indexed; i++) {
+                try {
+                    Thread.sleep(25L);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return;
                 }
-                RocksBridge.next(it);
+            }
+            if (indexed) {
+                drainPendingLiveKeys();
+                return;
+            }
+            // Still busy after the wait: scan anyway. Returning without an index would make
+            // buildTile report "no data" and cache every visible tile as empty.
+        }
+        final long indexStartNs = System.nanoTime();
+        try {
+            if (TileTrace.enabled()) TileTrace.stage(-1, -1, "index_scan_start", "pb=" + pixelBlocks);
+            long signature = RocksBridge.latestSequence(db);
+            if (signature < 0) signature = storageSignature();
+            if (loadIndexCache(signature)) {
+                indexed = true;
+                lastIndexScanNanos = 0L; // came from the disk cache: a fresh close/reopen is cheap
+                drainPendingLiveKeys();
+                return;
+            }
+            // Build the index into a fresh map and swap it in at the end: decodes in flight keep
+            // using the previous snapshot instead of being cancelled by an in-place clear().
+            final java.util.concurrent.ConcurrentHashMap<Long, KeyList> built =
+                    new java.util.concurrent.ConcurrentHashMap<>();
+            Object it = RocksBridge.newIterator(db, sectionsHandle);
+            try {
+                RocksBridge.seekToFirst(it);
+                int scanned = 0;
+                while (RocksBridge.isValid(it)) {
+                    // close() interrupts the io pool: a scan of a multi-hundred-MB store must not
+                    // keep the client thread waiting for the DB handle.
+                    if ((++scanned & 0x3FF) == 0 && Thread.currentThread().isInterrupted()) break;
+                    byte[] kb = RocksBridge.key(it);
+                    if (kb != null && kb.length == 8) {
+                        long key = ByteBuffer.wrap(kb).order(ByteOrder.BIG_ENDIAN).getLong();
+                        addKeyTo(built, key);
+                    }
+                    RocksBridge.next(it);
+                }
+            } finally {
+                RocksBridge.close(it);
+            }
+            publishIndex(built, signature, false);
+            saveIndexCacheAsync(signature);
+            lastIndexScanNanos = System.nanoTime() - indexStartNs;
+            if (TileTrace.enabled()) {
+                TileTrace.timed(-1, -1, "index_scan_done", indexStartNs, "tiles=" + byTile.size());
             }
         } finally {
-            RocksBridge.close(it);
+            if (ownGate) scanInFlight.set(false);
+        }
+    }
+
+    /**
+     * Publishes a freshly built index.
+     *
+     * <p>Keys that arrived while the scan was running are merged into the new map first: clearing
+     * the queues after the swap dropped every live key of the scan window, which left those tiles
+     * permanently missing (they were then cached as "empty").</p>
+     */
+    private void publishIndex(java.util.concurrent.ConcurrentHashMap<Long, KeyList> built,
+                              long signature, boolean background) {
+        Long pending;
+        while ((pending = liveDuringScan.poll()) != null) {
+            liveKeys.add(pending);
+            addKeyTo(built, pending);
         }
         byTile = built;
         indexed = true;
-        liveKeys.clear();
         indexFromStaleCache = false;
+        if (background) indexSwapped = true;
+        liveKeys.clear();
+        // Keys that raced in between the drain above and the swap: pendingLiveKeys was used while
+        // indexed was false, liveDuringScan while the gate was still held.
         drainPendingLiveKeys();
-        lastIndexScanNanos = System.nanoTime() - indexStartNs;
-        saveIndexCacheAsync(signature);
-        if (TileTrace.enabled()) {
-            TileTrace.timed(-1, -1, "index_scan_done", indexStartNs, "tiles=" + byTile.size());
-        }
+        while ((pending = liveDuringScan.poll()) != null) addKeyTo(byTile, pending);
     }
 
     /**
@@ -386,7 +450,9 @@ public final class VoxyTileSource {
             Object it = RocksBridge.newIterator(ownDb, ownSections);
             try {
                 RocksBridge.seekToFirst(it);
+                int scanned = 0;
                 while (RocksBridge.isValid(it)) {
+                    if ((++scanned & 0x3FF) == 0 && Thread.currentThread().isInterrupted()) break;
                     byte[] kb = RocksBridge.key(it);
                     if (kb != null && kb.length == 8) {
                         long sectionKey = ByteBuffer.wrap(kb).order(ByteOrder.BIG_ENDIAN).getLong();
@@ -397,19 +463,17 @@ public final class VoxyTileSource {
             } finally {
                 RocksBridge.close(it);
             }
-            // Section keys that arrived while we were scanning: they belong to the new index too.
-            Long pending;
-            while ((pending = liveDuringScan.poll()) != null) {
-                addKeyTo(built, pending);
+            // Swap under the write lock: a decoder holds the read lock from its build until it has
+            // sampled tileKeySignature(), and must not see the index change in between.
+            dbLock.writeLock().lock();
+            try {
+                publishIndex(built, signature, true);
+            } finally {
+                dbLock.writeLock().unlock();
             }
-            byTile = built;
-            indexed = true;
-            indexFromStaleCache = false;
-            indexSwapped = true;
-            liveKeys.clear();
-            pendingLiveKeys.clear();
-            lastIndexScanNanos = System.nanoTime() - scanStartNs;
+            // Outside the write lock: the file write must not stall decoders.
             saveIndexCacheAsync(signature);
+            lastIndexScanNanos = System.nanoTime() - scanStartNs;
             if (TileTrace.enabled()) {
                 TileTrace.timed(-1, -1, "index_scan_done", scanStartNs, "tiles=" + built.size() + " async");
             }
@@ -557,35 +621,48 @@ public final class VoxyTileSource {
         return h * 31 + keys.length;
     }
 
+    /** Serialises index-cache writes: the sync and the background scan can both get here. */
+    private final Object indexSaveLock = new Object();
+
     private void saveIndexCacheAsync(long signature) {
         if (indexCache == null) return;
-        // Write on the index worker directly: queueing this behind source decodes meant the file
-        // was often still absent when the next map open tried to load it.
-        try {
-            Files.createDirectories(indexCache.getParent());
-            Path tmp = indexCache.resolveSibling(indexCache.getFileName() + ".tmp");
-            try (DataOutputStream out = new DataOutputStream(
-                    new BufferedOutputStream(Files.newOutputStream(tmp)))) {
-                out.writeInt(INDEX_MAGIC);
-                out.writeInt(INDEX_VERSION);
-                out.writeLong(signature);
-                out.writeLong(minWX);
-                out.writeLong(minWZ);
-                out.writeInt(pixelBlocks);
-                out.writeInt(maxLod);
-                out.writeInt(byTile.size());
-                for (java.util.Map.Entry<Long, KeyList> e : byTile.entrySet()) {
-                    long[] keys = e.getValue().snapshot();
-                    out.writeLong(e.getKey());
-                    out.writeInt(keys.length);
-                    for (long k : keys) out.writeLong(k);
+        // One snapshot reference for the whole write: reading byTile twice (size, then entrySet) let
+        // a concurrent swap produce a header count that did not match the entries, and the loader
+        // accepts whatever count it reads as a complete index.
+        final java.util.Map<Long, KeyList> snapshot = byTile;
+        synchronized (indexSaveLock) {
+            // Write on the index worker directly: queueing this behind source decodes meant the file
+            // was often still absent when the next map open tried to load it.
+            try {
+                Files.createDirectories(indexCache.getParent());
+                Path tmp = indexCache.resolveSibling(indexCache.getFileName() + ".tmp");
+                try (DataOutputStream out = new DataOutputStream(
+                        new BufferedOutputStream(Files.newOutputStream(tmp)))) {
+                    out.writeInt(INDEX_MAGIC);
+                    out.writeInt(INDEX_VERSION);
+                    out.writeLong(signature);
+                    out.writeLong(minWX);
+                    out.writeLong(minWZ);
+                    out.writeInt(pixelBlocks);
+                    out.writeInt(maxLod);
+                    out.writeInt(snapshot.size());
+                    for (java.util.Map.Entry<Long, KeyList> e : snapshot.entrySet()) {
+                        long[] keys = e.getValue().snapshot();
+                        out.writeLong(e.getKey());
+                        out.writeInt(keys.length);
+                        for (long k : keys) out.writeLong(k);
+                    }
+                }
+                Files.move(tmp, indexCache, StandardCopyOption.REPLACE_EXISTING,
+                        StandardCopyOption.ATOMIC_MOVE);
+                if (TileTrace.enabled()) {
+                    TileTrace.stage(-1, -1, "index_cache_save", "tiles=" + snapshot.size());
+                }
+            } catch (Throwable t) {
+                if (TileTrace.enabled()) {
+                    TileTrace.stage(-1, -1, "index_cache_save_error", t.getClass().getSimpleName());
                 }
             }
-            Files.move(tmp, indexCache, StandardCopyOption.REPLACE_EXISTING,
-                    StandardCopyOption.ATOMIC_MOVE);
-            if (TileTrace.enabled()) TileTrace.stage(-1, -1, "index_cache_save", "tiles=" + byTile.size());
-        } catch (Throwable t) {
-            if (TileTrace.enabled()) TileTrace.stage(-1, -1, "index_cache_save_error", t.getClass().getSimpleName());
         }
     }
 
@@ -595,13 +672,6 @@ public final class VoxyTileSource {
 
     private long[] buildTile(int tx, int tz) throws Exception {
         if (db == null || sectionsHandle == null) return null;
-        long[] pixels = new long[LiveTileStore.TILE_PIXELS * LiveTileStore.TILE_PIXELS];
-        java.util.Arrays.fill(pixels, VoxyMerge.LONG_EMPTY);
-        long tileX0 = minWX + (long) tx * LiveTileStore.TILE_PIXELS * pixelBlocks;
-        long tileZ0 = minWZ + (long) tz * LiveTileStore.TILE_PIXELS * pixelBlocks;
-        long tileX1 = tileX0 + (long) LiveTileStore.TILE_PIXELS * pixelBlocks;
-        long tileZ1 = tileZ0 + (long) LiveTileStore.TILE_PIXELS * pixelBlocks;
-        boolean any = false;
         KeyList list = byTile.get(tileKey(tx, tz));
         if (list == null) return null;
         // Snapshot the key set: live events may append keys concurrently, and the merge below must
@@ -609,6 +679,18 @@ public final class VoxyTileSource {
         final long[] keys = list.snapshot();
         final int keyCount = keys.length;
         if (keyCount == 0) return null;
+        if (MapData.dimensionRules().skipCeiling) {
+            // The Nether needs the whole column (see buildTileNether), which cannot be expressed as
+            // the per-section merge below.
+            return buildTileNether(tx, tz, keys);
+        }
+        long[] pixels = new long[LiveTileStore.TILE_PIXELS * LiveTileStore.TILE_PIXELS];
+        java.util.Arrays.fill(pixels, VoxyMerge.LONG_EMPTY);
+        long tileX0 = minWX + (long) tx * LiveTileStore.TILE_PIXELS * pixelBlocks;
+        long tileZ0 = minWZ + (long) tz * LiveTileStore.TILE_PIXELS * pixelBlocks;
+        long tileX1 = tileX0 + (long) LiveTileStore.TILE_PIXELS * pixelBlocks;
+        long tileZ1 = tileZ0 + (long) LiveTileStore.TILE_PIXELS * pixelBlocks;
+        boolean any = false;
         Set<Long> ids = waterIds.get();
         if (ids.isEmpty()) ids = ownWaterIds;
         // optional split timing for the debug tile trace: how much of a tile build is section
@@ -701,6 +783,52 @@ public final class VoxyTileSource {
         return any ? pixels : null;
     }
 
+    private long[] buildTileNether(int tx, int tz, long[] keys) throws Exception {
+        return NetherRoof.build(tx, tz, keys, pixelBlocks, minWX, minWZ, maxLod,
+                LiveTileStore.TILE_PIXELS, this::decodeRawVoxels,
+                id -> SurfaceClassTable.INSTANCE.slotOf(id));
+    }
+
+    /** Decodes raw voxels for one batch of a section group, in parallel on the decode pool. */
+    private long[][] decodeRawVoxels(long[] group, int start, int end) throws Exception {
+        int n = end - start;
+        long[][] out = new long[n][];
+        int chunk = 6;
+        java.util.List<java.util.concurrent.Future<?>> futures =
+                new java.util.ArrayList<>((n + chunk - 1) / chunk);
+        for (int c = 0; c < n; c += chunk) {
+            final int a = c;
+            final int b = Math.min(n, c + chunk);
+            futures.add(decodePool.submit(() -> {
+                for (int q = a; q < b; q++) {
+                    long key = group[start + q];
+                    ByteBuffer buf = KEY_BUFFER.get();
+                    buf.clear();
+                    buf.putLong(key);
+                    byte[] val = RocksBridge.get(db, sectionsHandle, buf.array());
+                    if (val != null) out[q] = MapData.decodeSectionVoxels(val);
+                }
+            }));
+        }
+        // Same rule as decodeMisses: do not let a task outlive the caller's read lock.
+        Throwable first = null;
+        for (java.util.concurrent.Future<?> f : futures) {
+            try {
+                f.get();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                if (first == null) first = e;
+            } catch (java.util.concurrent.ExecutionException e) {
+                if (first == null) first = e.getCause() == null ? e : e.getCause();
+            }
+        }
+        if (first != null) {
+            if (first instanceof Exception ex) throw ex;
+            throw new RuntimeException(first);
+        }
+        return out;
+    }
+
     /**
      * Decodes this batch's cache misses on the decode pool. Each task only writes its own slots of
      * {@code decoded} (and publishes into the thread-safe section cache), so no locking is needed.
@@ -724,17 +852,23 @@ public final class VoxyTileSource {
                 }
             }));
         }
+        // Wait for every task before rethrowing: the caller releases the DB read lock as soon as
+        // this throws, and a straggler still decoding against a handle that close()/reopenDb() may
+        // retire would silently produce empty tiles (RocksBridge.get turns the failure into null).
+        Throwable first = null;
         for (Future<?> f : futures) {
             try {
                 f.get();
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-                throw e;
+                if (first == null) first = e;
             } catch (ExecutionException e) {
-                Throwable cause = e.getCause();
-                if (cause instanceof Exception ex) throw ex;
-                throw new RuntimeException(cause);
+                if (first == null) first = e.getCause() == null ? e : e.getCause();
             }
+        }
+        if (first != null) {
+            if (first instanceof Exception ex) throw ex;
+            throw new RuntimeException(first);
         }
     }
 
@@ -764,21 +898,41 @@ public final class VoxyTileSource {
     public void close() {
         if (!closed.compareAndSet(false, true)) return;
         indexPool.shutdownNow();
-        io.shutdown();
+        io.shutdownNow();       // interrupt a scan still walking the key space
         try {
             io.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
         // buildTile always waits for its own decode tasks, so the pool is idle by now
-        decodePool.shutdown();
+        decodePool.shutdownNow();
         try {
             decodePool.awaitTermination(2, java.util.concurrent.TimeUnit.SECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
-        // Belt and braces: if a decode outlived the await, do not close the handle under it.
-        dbLock.writeLock().lock();
+        // Belt and braces: if a decode outlived the await, do not close the handle under it. This
+        // runs on the client thread (dimension / world change), so the wait is bounded: closing a
+        // RocksDB handle is not worth freezing the game for, and the daemon below still does it.
+        boolean locked = false;
+        try {
+            locked = dbLock.writeLock().tryLock(2, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        if (!locked) {
+            Thread deferred = new Thread(() -> {
+                dbLock.writeLock().lock();
+                try {
+                    closeDb();
+                } finally {
+                    dbLock.writeLock().unlock();
+                }
+            }, "voxymap-source-close");
+            deferred.setDaemon(true);
+            deferred.start();
+            return;
+        }
         try {
             closeDb();
         } finally {
@@ -821,3 +975,4 @@ public final class VoxyTileSource {
         closeHandlesKeepIndex();
     }
 }
+
