@@ -247,6 +247,7 @@ public class MapConfigScreen extends Screen {
         // refresh lanes, so the toggle did nothing on the tile path.
         add(Group.DEBUG, "debugVoxyEvents", VoxyMapConfig.DEBUG_VOXY_EVENTS, 0, 0, null);
         add(Group.DEBUG, "debugTileTrace", VoxyMapConfig.DEBUG_TILE_TRACE, 0, 0, null);
+        add(Group.DEBUG, "debugMissingBlocks", VoxyMapConfig.DEBUG_MISSING_BLOCKS, 0, 0, null);
     }
 
     @Override
@@ -335,6 +336,7 @@ public class MapConfigScreen extends Screen {
     private void applyDraft() {
         int oldLodCap = VoxyMapConfig.MAX_LOD_LEVEL.get();
         boolean oldStartNotice = VoxyMapConfig.SHOW_START_NOTICE.get();
+        boolean oldMissingBlocks = VoxyMapConfig.DEBUG_MISSING_BLOCKS.get();
         String oldColorSettings = MapData.colorSettingsSignature();
         for (Item it : items) {
             if (it.header()) continue;
@@ -344,6 +346,12 @@ public class MapConfigScreen extends Screen {
         if (!oldStartNotice && VoxyMapConfig.SHOW_START_NOTICE.get()) {
             // re-enabled after a session-level "OK": allow the notice to appear again this session
             MapScreen.resetStartNoticeSession();
+        }
+        if (!oldMissingBlocks && VoxyMapConfig.DEBUG_MISSING_BLOCKS.get()) {
+            // switched on: start a fresh report and re-read id_mappings now, otherwise the list
+            // would only appear after the next map open / manual refresh
+            MissingBlockDebug.reset();
+            MapData.INSTANCE.rescanMappings();
         }
         Gpu3DMap.reconfigureBuildThreads();
         // Only colour changes need the expensive terrain re-analysis + tile recolour; 3D-only

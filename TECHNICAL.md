@@ -89,7 +89,7 @@ Voxy 的 RocksDB LOD 存储
 
 ## 7. 配置与每世界状态
 
-- 72 个配置项（配置屏显示的全集），6 个标签页：常规 / 地图绘制 / 数据与刷新 / 3D 视图 / 性能 / 调试，页内再分小节；每项有说明文字，支持开关、下拉、滑块（可拖动或输入数值）。`drawContours` 保留为"新世界的默认等高线开关"，不再出现在配置屏（改由左下角按钮按世界切换）。
+- 73 个配置项（配置屏显示的全集），6 个标签页：常规 / 地图绘制 / 数据与刷新 / 3D 视图 / 性能 / 调试，页内再分小节；每项有说明文字，支持开关、下拉、滑块（可拖动或输入数值）。`drawContours` 保留为"新世界的默认等高线开关"，不再出现在配置屏（改由左下角按钮按世界切换）。
 - 草稿模式：`取消` 丢弃、`应用` 保存不关闭、`完成` 保存并关闭、`重置` 恢复出厂默认。
 - 存储：Fabric 为 `config/voxymap-client.json`（平铺 key）；NeoForge 为 `config/voxymap-client.toml`（`ModConfigSpec`，分组 `ui/map/data/view3d/perf/debug`，另有一个对界面隐藏的 `legacy` 组保存旧键）。
 - 配置只决定**新世界**默认值；每个世界**每个维度**的样式、叠加层（群系边界 / 视距框 / 等高线）、地图比例、缩放（以及 3D 相机）存在该维度缓存目录的 `state.properties` 里，切维度会重新加载一份。
@@ -108,7 +108,7 @@ Voxy 的 RocksDB LOD 存储
 | 数据与刷新 / `data` | `liveTiles`、`mapScale`、`maxLodLevel`、`cacheKeepCount`、`diskCacheMaxMb` | 数据源、比例与缓存 |
 | 3D 视图 / `view3d` | `fov3d`、`verticalScale3d`、`rotateSens3d`、`panSens3d`、`zoomSens3d`、`remember3dView`、`advanced3dRender`、`advanced3dAo`、`fogDistance3d`、`autoHideContours3d`、`gpuTerrain*`、`gpuTerrainVoxel`、`minDistance3d`、`maxDistance3d`、`playerMarker*`、`biomeLabel3dRange`、`keep3dTilesIn2d` | 相机、高级 3D 外观、网格精度、标记与标签 |
 | 性能 / `perf` | `tileResidentCap`、`gpuTextureBudgetMb`（2D）、`gpu3dTextureBudgetMb`（3D）、`gpu3dBuildThreads`、`gpu3dBatchBuild`、`skipWorldRender`、`releaseTexturesOnClose` | 内存/显存/线程 |
-| 调试 / `debug` | `debugEnabled`、`debugRefreshChat`、`debugVoxyEvents`、`debugTileTrace` | 调试输出与追踪 |
+| 调试 / `debug` | `debugEnabled`、`debugRefreshChat`、`debugVoxyEvents`、`debugTileTrace`、`debugMissingBlocks`（色表未命中的方块涂品红并在聊天栏列出名称 / id） | 调试输出与追踪 |
 
 调优建议：开图掉帧先确认 `skipWorldRender=true`；远景模糊就降 `mapScale`（调粗）或关群系叠加；显存吃紧按需降 `gpuTextureBudgetMb`（2D 纹理）与 `gpu3dTextureBudgetMb`（3D 图集）；磁盘吃紧降 `diskCacheMaxMb`；老机器把 `gpu3dBuildThreads` 设小或 `gpu3dBatchBuild` 降低。
 
@@ -237,7 +237,7 @@ Voxy's RocksDB LOD storage
 
 ## 7. Config and per-world state
 
-- 71 options across six tabs: General / Map / Map data / 3D View / Perf / Debug, split into sections inside each tab, each with a description; toggles, dropdowns and sliders (drag or type a value). `drawContours` remains only as the "default contour toggle for new worlds" and is no longer listed on the config screen (the bottom-left button switches it per world).
+- 73 options across six tabs: General / Map / Map data / 3D View / Perf / Debug, split into sections inside each tab, each with a description; toggles, dropdowns and sliders (drag or type a value). `drawContours` remains only as the "default contour toggle for new worlds" and is no longer listed on the config screen (the bottom-left button switches it per world).
 - Draft mode: `Cancel` discards, `Apply` saves without closing, `Done` saves and closes, `Reset` restores factory defaults.
 - Storage: Fabric writes `config/voxymap-client.json` (flat keys); NeoForge writes `config/voxymap-client.toml` via `ModConfigSpec` (groups `ui/map/data/view3d/perf/debug`, plus a hidden `legacy` group holding retired keys).
 - The config only sets defaults for **new worlds**; each world's **each dimension's** style, overlays (biome borders / render-distance box / contours), map scale, zoom (and 3D camera) live in that dimension's `state.properties`, which is reloaded on a dimension change.
@@ -256,7 +256,7 @@ Voxy's RocksDB LOD storage
 | Data / `data` | `liveTiles`, `mapScale`, `maxLodLevel`, `cacheKeepCount`, `diskCacheMaxMb` | data source, scale and caches |
 | 3D View / `view3d` | `fov3d`, `verticalScale3d`, `rotateSens3d`, `panSens3d`, `zoomSens3d`, `remember3dView`, `advanced3dRender`, `advanced3dAo`, `fogDistance3d`, `autoHideContours3d`, `gpuTerrain*`, `gpuTerrainVoxel`, `minDistance3d`, `maxDistance3d`, `playerMarker*`, `biomeLabel3dRange`, `keep3dTilesIn2d` | camera, advanced 3D look, mesh precision, marker and labels |
 | Perf / `perf` | `tileResidentCap`, `gpuTextureBudgetMb` (2D), `gpu3dTextureBudgetMb` (3D), `gpu3dBuildThreads`, `gpu3dBatchBuild`, `skipWorldRender`, `releaseTexturesOnClose` | memory / VRAM / threads |
-| Debug / `debug` | `debugEnabled`, `debugRefreshChat`, `debugVoxyEvents`, `debugTileTrace` | debug output and tracing |
+| Debug / `debug` | `debugEnabled`, `debugRefreshChat`, `debugVoxyEvents`, `debugTileTrace`, `debugMissingBlocks` (palette misses painted magenta and listed by name / id in chat) | debug output and tracing |
 
 Tuning: low FPS → keep `skipWorldRender=true`; blurry distance → coarser `mapScale` or disable the biome overlay; VRAM pressure → lower `gpuTextureBudgetMb` (2D textures) and `gpu3dTextureBudgetMb` (3D atlas) as needed; disk pressure → lower `diskCacheMaxMb`; older machines → fewer `gpu3dBuildThreads` / lower `gpu3dBatchBuild`.
 

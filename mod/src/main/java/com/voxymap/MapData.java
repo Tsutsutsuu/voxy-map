@@ -4051,6 +4051,15 @@ public final class MapData {
     }
 
     /**
+     * Debug aid for {@code debugMissingBlocks}: re-reads {@code id_mappings} so the missing-block
+     * report is rebuilt as soon as the option is switched on instead of after the next map open or
+     * refresh. No-op while another scan is already running.
+     */
+    public void rescanMappings() {
+        ensureWaterIdsAsync(true, false);
+    }
+
+    /**
      * @param force re-read {@code id_mappings} even when it was loaded before. Voxy appends mappings
      *              for block states it meets after the map first opened; a refresh has to pick those
      *              up, otherwise columns decoded with the old table keep slot 0 (FALLBACK grey).
@@ -5223,7 +5232,8 @@ public final class MapData {
                 + VoxyMapConfig.FILL_HOLES.get() + "|" + VoxyMapConfig.DENOISE.get() + "|"
                 + VoxyMapConfig.ADAPTIVE_COLOR_RAMP.get() + "|" + VoxyMapConfig.MIN_MAX_RAMP.get() + "|"
                 + VoxyMapConfig.BIOME_COLORS.get() + "|" + VoxyMapConfig.SHOW_BIOMES.get() + "|"
-                + VoxyMapConfig.IGNORE_PLANT_HEIGHT.get();
+                + VoxyMapConfig.IGNORE_PLANT_HEIGHT.get() + "|"
+                + VoxyMapConfig.DEBUG_MISSING_BLOCKS.get();
     }
     /** Settings that shape the terrain analysis; changing any of them invalidates the cache. */
     private static String terrainFingerprint() {
@@ -5999,8 +6009,8 @@ public final class MapData {
         } else {
             int slot = (int) ((packed >>> 40) & SurfaceClassTable.SLOT_MASK);
             if (slot == 0) MapPerf.INSTANCE.debugSlot0Pixels.increment();
-            if (DEBUG_FALLBACK && slot == 0) {
-                // unambiguous marker for missing id_mappings entries (grey is legit stone terrain)
+            if (slot == 0 && (DEBUG_FALLBACK || VoxyMapConfig.DEBUG_MISSING_BLOCKS.get())) {
+                // unambiguous marker for missing palette entries (grey is legit stone terrain)
                 MapPerf.INSTANCE.debugFallbackPixels.increment();
                 return 0xFFFF00FF;
             }

@@ -8,6 +8,7 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 
@@ -245,6 +246,11 @@ public final class SurfaceClassTable {
     /** Collects {@code mapping id -> class slot} while the id_mappings table is scanned. */
     public final class MappingBuilder {
         private final LongIntMap map = new LongIntMap(2048);
+        /**
+         * registry name -> first mapping id, for the states the palette could not classify. Only
+         * filled while {@code debugMissingBlocks} is on; reported once the scan is committed.
+         */
+        private final Map<String, Long> missing = new LinkedHashMap<>();
         private long maxId = -1;
         private boolean any;
 
@@ -260,7 +266,10 @@ public final class SurfaceClassTable {
             if (name == null) return;
             boolean snowy = propertyTrue(text, "snowy");
             int slot = classOf(name, snowy);
-            if (slot == 0) return;
+            if (slot == 0) {
+                if (VoxyMapConfig.DEBUG_MISSING_BLOCKS.get()) missing.putIfAbsent(name, mappingId);
+                return;
+            }
             map.put(mappingId, slot);
             any = true;
             if (mappingId > maxId) maxId = mappingId;
@@ -268,6 +277,9 @@ public final class SurfaceClassTable {
 
         /** Publishes this table for the section decoders. Empty tables are still published. */
         public void commit() {
+            // debug aid: list the states that will render as the FALLBACK grey (deduplicated by
+            // name across scans inside MissingBlockDebug)
+            MissingBlockDebug.report(missing);
             if (!any) {
                 blockSlotsFlat = null;
                 blockSlots = null;

@@ -135,6 +135,8 @@ public final class VoxyMapConfig {
     public static final Value<Boolean> DEBUG_REFRESH_CHAT;
     public static final Value<Boolean> DEBUG_VOXY_EVENTS;
     public static final Value<Boolean> DEBUG_TILE_TRACE;
+    /** Debug: paint palette misses magenta and report their names/ids in chat (blocks style). */
+    public static final Value<Boolean> DEBUG_MISSING_BLOCKS;
 
     // ---- config metadata -----------------------------------------------------------------------
     /**
@@ -337,6 +339,9 @@ public final class VoxyMapConfig {
                 .define("debugVoxyEvents", false), false);
         DEBUG_TILE_TRACE = new Value<>(b.comment("Write a per-tile lifecycle trace to logs/")
                 .define("debugTileTrace", false), false);
+        DEBUG_MISSING_BLOCKS = new Value<>(b.comment(
+                "In the blocks style, paint blocks with no palette colour magenta and list their names/ids in chat")
+                .define("debugMissingBlocks", false), false);
         b.pop();
 
         // Kept out of the config screen: the loader loads/validates the TOML before the client

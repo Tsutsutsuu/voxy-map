@@ -101,6 +101,12 @@ public final class VoxyMapConfig {
     public static final Value<Boolean> DEBUG_VOXY_EVENTS = new Value<>("debugVoxyEvents", false);
     /** Writes a per-tile lifecycle trace to logs/voxymap-tile-*.log. */
     public static final Value<Boolean> DEBUG_TILE_TRACE = new Value<>("debugTileTrace", false);
+    /**
+     * Debug: in the "blocks" style, paint every block whose colour lookup missed the surface-class
+     * table magenta instead of the FALLBACK grey, and list its registry name + mapping id in the
+     * chat (deduplicated) so the palette can be extended.
+     */
+    public static final Value<Boolean> DEBUG_MISSING_BLOCKS = new Value<>("debugMissingBlocks", false);
     /** Event-driven 2D tile updates for newly explored chunks. */
     public static final Value<Boolean> LIVE_TILES = new Value<>("liveTiles", true);
     /** Soft resident tile cap; eviction only happens above this, down to ~70%. */

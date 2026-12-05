@@ -41,13 +41,23 @@ public final class RefreshDebug {
     /** Queues one "[voxymap] ..." line to the client chat (no-op when disabled). */
     public static void chat(String text, ChatFormatting color) {
         if (!enabled() || text == null || text.isEmpty()) return;
+        chatComponent(Component.literal("[voxymap] " + text), color);
+    }
+
+    /**
+     * Queues an arbitrary component to the client chat, regardless of {@code debugRefreshChat}:
+     * the caller owns the gating. Used by options that carry their own debug switch (the
+     * missing-block report) so turning that option on does not also require the refresh report.
+     */
+    public static void chatComponent(Component text, ChatFormatting color) {
+        if (text == null) return;
         Minecraft.getInstance().execute(() -> {
             Minecraft mc = Minecraft.getInstance();
             if (mc.player == null) return;
             try {
                 // 26.2: chat lives under Gui.hud; stonecutter rewrites this for 26.1.2 to Gui.getChat()
                 Minecraft.getInstance().gui.hud.getChat().addClientSystemMessage(
-                        Component.literal("[voxymap] " + text).withStyle(color));
+                        text.copy().withStyle(color));
             } catch (Throwable ignored) {
                 // debug output must never break a refresh
             }
