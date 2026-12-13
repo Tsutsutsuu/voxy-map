@@ -123,7 +123,7 @@ Voxy 的 RocksDB LOD 存储
   - 高级 3D 的天空用不读矩阵的 NDC shader；水平雾走 `voxymap:terrain3d` 的 `FogStart`/`FogEnd`/`FogColor` uniform —— 1.21.1 的 `ShaderInstance.setDefaultUniforms` 会用 `RenderSystem.setShaderFogStart/End/Color` 写入，正好等价 26.2 的雾 UBO（没有 UBO，也就不需要 fence/环缓冲）；
   - 3D pass 的绘制点在 `GameRenderer.render` 的世界清深度之后、GUI 批处理之前（1.21.1 没有 `GuiRenderer`），避免打断第三方 GUI 批处理 mod 的 VAO 缓存；
   - `VoxyMapConfig` 把 26.2 的 `Value<T>` 访问门面套在 NeoForge TOML 上，业务代码无需改动；
-  - 修复 1.21.1 细节：`GuiGraphics.blit` 无 tint 路径不会自己开混合（补 `enableBlend`），`BufferUploader` VAO 缓存需在 pass 收尾 `invalidate()`，`DynamicTexture`/`GlStateManager.upload` 的 state 需显式 pin。
+  - 修复 1.21.1 细节：`GuiGraphics.blit` 无 tint 路径不会自己开混合（补 `enableBlend`），`BufferUploader` VAO 缓存需在 pass 收尾 `invalidate()`，`DynamicTexture`/`GlStateManager.upload` 的 state 需显式 pin，索引缓冲的创建/上传走独立 scratch VAO（否则会改掉当前 VAO 的 element buffer，第三方 GUI 批处理 mod 下表现为文字/物品栏乱码，见 `doc/notes/踩坑记录.md` §37）。
 - **数据来源**：Fabric 直接读 Voxy；NeoForge 由 Roxy 桥接 Fabric 版 Voxy（实测 NeoForge 21.1.265 + Roxy 0.4.1 + Voxy 0.2.16-beta）。
 
 ## 9. 构建与仓库结构

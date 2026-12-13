@@ -39,6 +39,22 @@ public final class GpuBuffer implements AutoCloseable {
     private int vao;
     private boolean vaoConfigured;
     private boolean closed;
+    /**
+     * Scratch VAO used for creating/uploading <b>index</b> buffers. Binding
+     * {@code GL_ELEMENT_ARRAY_BUFFER} mutates the currently bound VAO, and uploads happen on the
+     * render thread between frames while another subsystem's VAO (vanilla's immediate-draw VAO,
+     * ImmediatelyFast's batching VAO, Voxy's…) may still be bound. Without this guard our tile
+     * index buffers would overwrite that VAO's element buffer and every later draw using it would
+     * read the wrong indices (smeared GUI text / garbled HUD).
+     */
+    private static int uploadVao;
+
+    private static int uploadVao() {
+        if (uploadVao == 0) {
+            uploadVao = GlStateManager._glGenVertexArrays();
+        }
+        return uploadVao;
+    }
 
     private GpuBuffer(String label, int usage, int size, VertexFormat format) {
         RenderSystem.assertOnRenderThreadOrInit();
@@ -48,7 +64,9 @@ public final class GpuBuffer implements AutoCloseable {
         this.format = format;
         this.target = (usage & USAGE_VERTEX) != 0 ? GL15.GL_ARRAY_BUFFER : GL15.GL_ELEMENT_ARRAY_BUFFER;
         this.id = GlStateManager._glGenBuffers();
-        GlStateManager._glBindVertexArray(0);
+        // Index buffers bind into the VAO's element slot: use the scratch VAO, never "whatever is
+        // bound right now" (see uploadVao()).
+        GlStateManager._glBindVertexArray(this.target == GL15.GL_ELEMENT_ARRAY_BUFFER ? uploadVao() : 0);
         GlStateManager._glBindBuffer(this.target, this.id);
         GlStateManager._glBufferData(this.target, size, GL15.GL_DYNAMIC_DRAW);
     }
@@ -93,6 +111,9 @@ public final class GpuBuffer implements AutoCloseable {
     void upload(long offset, ByteBuffer data) {
         RenderSystem.assertOnRenderThread();
         if (closed) return;
+        if (target == GL15.GL_ELEMENT_ARRAY_BUFFER) {
+            GlStateManager._glBindVertexArray(uploadVao());
+        }
         GlStateManager._glBindBuffer(target, id);
         if (offset == 0L) {
             GlStateManager._glBufferData(target, data, GL15.GL_DYNAMIC_DRAW);
