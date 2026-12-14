@@ -53,15 +53,15 @@ public class MapConfigScreen extends Screen {
     private static final int BTN_H = 20;
     private static final int BTN_GAP = 6;
 
-    private static final int COL_BG = 0xFF14171C;
-    private static final int COL_PANEL = 0xF014171C;
-    private static final int COL_PANEL_OFF = 0xE0101216;
-    private static final int COL_BORDER = 0xFF3A424C;
-    private static final int COL_ACCENT = 0xFF4F9BC4;
-    private static final int COL_SELECTED = 0xE02A3A50;
-    private static final int COL_ROW_HOVER = 0x504F9BC4;
-    private static final int COL_TEXT = 0xFFE8EAED;
-    private static final int COL_DIM = 0xFF8C949E;
+    private static final int COL_BG = VoxymapUi.BG;
+    private static final int COL_PANEL = VoxymapUi.PANEL_BASE;
+    private static final int COL_PANEL_OFF = VoxymapUi.ROW_REST;
+    private static final int COL_BORDER = VoxymapUi.BORDER_REST;
+    private static final int COL_ACCENT = VoxymapUi.ACCENT;
+    private static final int COL_SELECTED = VoxymapUi.ROW_SELECTED;
+    private static final int COL_ROW_HOVER = VoxymapUi.ROW_HOVER;
+    private static final int COL_TEXT = VoxymapUi.TEXT;
+    private static final int COL_DIM = VoxymapUi.DIM;
 
     private static final int TAB_GAP = 4;
     private static final int ABOUT_ICON_SIZE = 48;
@@ -754,9 +754,9 @@ public class MapConfigScreen extends Screen {
 
         g.fill(0, 0, width, height, COL_BG);
         g.fill(0, 0, width, 24, withAlpha(COL_PANEL, fade));
-        g.fill(0, 23, width, 24, withAlpha(COL_BORDER, fade));
+        g.fill(0, 23, width, 24, withAlpha(VoxymapUi.DIVIDER, fade));
         g.text(font, getTitle().copy().append(Component.literal("  ·  Voxy Map")),
-                PAD, 8 + dy, withAlpha(COL_ACCENT, fade));
+                PAD, 8 + dy, withAlpha(VoxymapUi.ACCENT_TEXT, fade));
 
         drawTabs(g, mouseX, mouseY, fade, dy);
 
@@ -773,22 +773,20 @@ public class MapConfigScreen extends Screen {
                 float rowDelay = (i - scroll) * 0.03f;
                 float rowT = fade * Math.min(1f, Math.max(0f, (tabAge - rowDelay) / 0.16f));
                 if (it.header()) {
-                    g.fill(PAD, y, rowRight(), y + ROW_H, withAlpha(0x4010141A, rowT));
-                    g.fill(PAD, y + ROW_H - 1, rowRight(), y + ROW_H, withAlpha(COL_BORDER, rowT));
+                    g.fill(PAD, y, rowRight(), y + ROW_H, withAlpha(VoxymapUi.ROW_HEADER, rowT));
+                    g.fill(PAD, y + ROW_H - 1, rowRight(), y + ROW_H, withAlpha(VoxymapUi.DIVIDER, rowT));
                     g.text(font, Component.translatable(it.name()), PAD + 6,
-                            y + (ROW_H - font.lineHeight) / 2 + 1, withAlpha(COL_ACCENT, rowT));
+                            y + (ROW_H - font.lineHeight) / 2 + 1, withAlpha(VoxymapUi.ACCENT_TEXT, rowT));
                     y += ROW_H;
                     continue;
                 }
                 boolean hover = mouseY >= y && mouseY < y + ROW_H;
                 float rh = hover("row:" + i, hover, lastDt);
-                g.fill(PAD, y, rowRight(), y + ROW_H, withAlpha(0x30101014, rowT));
-                if (rh > 0.01f) {
-                    g.fill(PAD, y, rowRight(), y + ROW_H, withAlpha(COL_ROW_HOVER, rowT * rh * 0.8f));
-                }
+                g.fill(PAD, y, rowRight(), y + ROW_H,
+                        withAlpha(lerpColor(VoxymapUi.ROW_REST, VoxymapUi.ROW_HOVER, rh), rowT));
                 // rows below the first get a thin divider; section headers are their own row type
                 if (i > scroll) {
-                    g.fill(PAD, y, rowRight(), y + 1, withAlpha(0x20FFFFFF, rowT));
+                    g.fill(PAD, y, rowRight(), y + 1, withAlpha(VoxymapUi.DIVIDER, rowT));
                 }
 
                 drawRowText(g, it, y, rowT, nowNs);
@@ -826,13 +824,11 @@ public class MapConfigScreen extends Screen {
             boolean active = tabActive(i);
             boolean tabHover = mouseX >= tx && mouseX <= tx + tw && mouseY >= top && mouseY <= top + TAB_H;
             float th = hover("tab:" + i, tabHover, lastDt);
-            g.fill(tx, top, tx + tw, top + TAB_H, withAlpha(active ? COL_SELECTED : COL_PANEL_OFF, fade));
-            if (th > 0.01f) {
-                g.fill(tx, top, tx + tw, top + TAB_H, withAlpha(COL_ROW_HOVER, fade * th * 0.6f));
-            }
-            if (active) g.fill(tx, top, tx + tw, top + 1, withAlpha(COL_ACCENT, fade));
+            int tabFill = active ? VoxymapUi.ROW_SELECTED : lerpColor(VoxymapUi.ROW_REST, VoxymapUi.ROW_HOVER, th);
+            g.fill(tx, top, tx + tw, top + TAB_H, withAlpha(tabFill, fade));
+            if (active) g.fill(tx, top, tx + tw, top + 1, withAlpha(VoxymapUi.ACCENT, fade));
             g.text(font, tabLabel(i), tx + 10, top + (TAB_H - font.lineHeight) / 2 + 1,
-                    withAlpha(active ? COL_ACCENT : lerpColor(COL_TEXT, COL_ACCENT, th * 0.6f), fade));
+                    withAlpha(active ? VoxymapUi.ACCENT_TEXT : lerpColor(VoxymapUi.TEXT, VoxymapUi.TEXT_STRONG, th), fade));
         }
         g.disableScissor();
 
@@ -896,7 +892,7 @@ public class MapConfigScreen extends Screen {
         float tLinks = stagger(fade, tabAge, 0.09f);
         if (tHeader <= 0f) return;
 
-        g.fill(x0, top, x1, bottom, withAlpha(0x30101014, fade));
+        g.fill(x0, top, x1, bottom, withAlpha(VoxymapUi.ROW_REST, fade));
 
         AboutLayout layout = aboutLayout();
         aboutContentHeight = layout.totalH();
@@ -917,7 +913,7 @@ public class MapConfigScreen extends Screen {
         g.text(font, Component.literal("Voxy Map"), textX, baseY + 10, withAlpha(COL_TEXT, tHeader));
         g.text(font, Component.literal("v" + AboutInfo.modVersion() + "  ·  " + AboutInfo.platform()
                         + "  ·  MC " + AboutInfo.mcVersion()),
-                textX, baseY + 22, withAlpha(COL_ACCENT, tHeader));
+                textX, baseY + 22, withAlpha(VoxymapUi.ACCENT_TEXT, tHeader));
 
         int ty = baseY + 36;
         for (FormattedCharSequence line : font.split(Component.translatable("voxymap.about.tagline"), layout.textW())) {
@@ -948,24 +944,22 @@ public class MapConfigScreen extends Screen {
         feedbackButtonY = fbY;
         boolean fbHover = mouseX >= x - 4 && mouseX <= right + 4 && mouseY >= fbY && mouseY < fbY + 24;
         float fh = hover("about:feedback", fbHover, lastDt);
-        g.fill(x - 4, fbY, right + 4, fbY + 24, withAlpha(COL_SELECTED, tLinks));
-        g.fill(x - 4, fbY, right + 4, fbY + 1, withAlpha(COL_ACCENT, tLinks));
-        if (fh > 0.01f) {
-            g.fill(x - 4, fbY, right + 4, fbY + 24, withAlpha(COL_ROW_HOVER, tLinks * fh * 0.8f));
-        }
+        g.fill(x - 4, fbY, right + 4, fbY + 24,
+                withAlpha(lerpColor(VoxymapUi.ROW_SELECTED, VoxymapUi.SURFACE_HOVER, fh), tLinks));
+        g.fill(x - 4, fbY, right + 4, fbY + 1, withAlpha(VoxymapUi.ACCENT, tLinks));
         Component feedbackLabel = Component.translatable("voxymap.about.feedback");
         if (tLinks > 0.04f) {
             g.blit(RenderPipelines.GUI_TEXTURED, TEX_ABOUT_BUG, x + 4, fbY + 4, 0f, 0f,
                     16, 16, 16, 16, 16, 16);
         }
         int fbTextY = fbY + (24 - font.lineHeight) / 2 + 1;
-        g.text(font, feedbackLabel, x + 24, fbTextY, withAlpha(COL_ACCENT, tLinks));
+        g.text(font, feedbackLabel, x + 24, fbTextY, withAlpha(lerpColor(VoxymapUi.ACCENT_TEXT, VoxymapUi.TEXT_STRONG, fh), tLinks));
         Component recommended = Component.translatable("voxymap.about.feedback.recommended");
         g.text(font, recommended, x + 24 + font.width(feedbackLabel) + 8, fbTextY,
-                withAlpha(0xFFFFFFFF, tLinks));
+                withAlpha(VoxymapUi.TEXT_STRONG, tLinks));
 
         int dividerY = baseY + layout.linksLabelY() - 8;
-        g.fill(x, dividerY, right, dividerY + 1, withAlpha(COL_BORDER, tLinks));
+        g.fill(x, dividerY, right, dividerY + 1, withAlpha(VoxymapUi.DIVIDER, tLinks));
         g.text(font, Component.translatable("voxymap.about.links"), x, baseY + layout.linksLabelY(),
                 withAlpha(COL_DIM, tLinks));
         Component license = Component.translatable("voxymap.about.license").copy()
@@ -988,18 +982,18 @@ public class MapConfigScreen extends Screen {
             boolean hovered = mouseX >= cellX - 4 && mouseX <= cellX + cellW
                     && mouseY >= cellY && mouseY < cellY + ABOUT_LINK_H - 2;
             float lh = hover("about:" + i, hovered, lastDt);
+            g.fill(cellX - 4, cellY, cellX + cellW, cellY + ABOUT_LINK_H - 2,
+                    withAlpha(lerpColor(VoxymapUi.ROW_REST, VoxymapUi.ROW_HOVER, lh), cellT));
             if (lh > 0.01f) {
-                g.fill(cellX - 4, cellY, cellX + cellW, cellY + ABOUT_LINK_H - 2,
-                        withAlpha(COL_ROW_HOVER, cellT * lh * 0.8f));
                 g.fill(cellX - 4, cellY, cellX - 3, cellY + ABOUT_LINK_H - 2,
-                        withAlpha(COL_ACCENT, cellT * lh));
+                        withAlpha(VoxymapUi.ACCENT, cellT));
             }
             if (cellT > 0.12f) {
                 g.blit(RenderPipelines.GUI_TEXTURED, ABOUT_LINK_ICONS[i], cellX, cellY + 1, 0f, 0f,
                         32, 32, 32, 32, 32, 32);
             }
             g.text(font, Component.translatable(ABOUT_LINK_KEYS[i]), cellX + 40, cellY + 5,
-                    withAlpha(hovered ? 0xFFFFFFFF : COL_TEXT, cellT));
+                    withAlpha(hovered ? VoxymapUi.TEXT_STRONG : COL_TEXT, cellT));
             String url = ABOUT_LINK_URLS[i].replaceFirst("^https?://", "");
             g.text(font, Component.literal(ellipsize(url, Math.max(24, cellW - 44))),
                     cellX + 40, cellY + 17, withAlpha(COL_DIM, cellT));
@@ -1013,10 +1007,10 @@ public class MapConfigScreen extends Screen {
         int trackX = width - PAD;
         int trackH = bottom - top;
         if (trackH <= 0) return;
-        g.fill(trackX, top, trackX + 3, top + trackH, withAlpha(0x30FFFFFF, fade));
+        g.fill(trackX, top, trackX + 3, top + trackH, withAlpha(VoxymapUi.SCROLL_TRACK, fade));
         int barH = Math.max(18, trackH * trackH / Math.max(1, aboutContentHeight));
         int barY = top + (trackH - barH) * aboutScroll / Math.max(1, aboutMaxScroll());
-        g.fill(trackX, barY, trackX + 3, barY + barH, withAlpha(COL_ACCENT, fade));
+        g.fill(trackX, barY, trackX + 3, barY + barH, withAlpha(VoxymapUi.SCROLL_THUMB, fade));
     }
 
     private record FeedbackBox(int x, int y, int w, int h, int textX, int textY, int textW, int textH,
@@ -1066,18 +1060,18 @@ public class MapConfigScreen extends Screen {
     /** In-game feedback editor: free text, report tips, optional mod list / log, one send button. */
     private void drawFeedbackPanel(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
         FeedbackBox box = feedbackBox();
-        g.fill(0, 0, width, height, 0x99000000);
-        g.fill(box.x(), box.y(), box.x() + box.w(), box.y() + box.h(), 0xF014171C);
+        g.fill(0, 0, width, height, VoxymapUi.SCRIM);
+        g.fill(box.x(), box.y(), box.x() + box.w(), box.y() + box.h(), VoxymapUi.PANEL_FLOATING);
         g.fill(box.x(), box.y(), box.x() + box.w(), box.y() + 1, COL_ACCENT);
 
         Component title = Component.translatable("voxymap.feedback.title");
-        g.text(font, title, box.x() + (box.w() - font.width(title)) / 2, box.y() + 10, COL_ACCENT);
+        g.text(font, title, box.x() + (box.w() - font.width(title)) / 2, box.y() + 10, VoxymapUi.ACCENT_TEXT);
         g.text(font, Component.literal(ellipsize(Component.translatable("voxymap.feedback.hint").getString(),
                         box.textW())), box.x() + 12, box.y() + 24, COL_TEXT);
         g.text(font, Component.literal(ellipsize(Component.translatable("voxymap.feedback.privacy").getString(),
                         box.textW())), box.x() + 12, box.y() + 36, COL_DIM);
 
-        g.fill(box.textX(), box.textY(), box.textX() + box.textW(), box.textY() + box.textH(), 0xE0101216);
+        g.fill(box.textX(), box.textY(), box.textX() + box.textW(), box.textY() + box.textH(), VoxymapUi.FIELD);
         g.fill(box.textX(), box.textY(), box.textX() + box.textW(), box.textY() + 1, COL_BORDER);
 
         if (feedbackInput != null) {
@@ -1248,10 +1242,10 @@ public class MapConfigScreen extends Screen {
         int trackX = width - PAD;
         int top = listTop();
         int trackH = listBottom() - listTop();
-        g.fill(trackX, top, trackX + 3, top + trackH, withAlpha(0x30FFFFFF, fade));
+        g.fill(trackX, top, trackX + 3, top + trackH, withAlpha(VoxymapUi.SCROLL_TRACK, fade));
         int barH = Math.max(18, trackH * visibleRows() / total);
         int barY = top + (trackH - barH) * scroll / Math.max(1, maxScroll());
-        g.fill(trackX, barY, trackX + 3, barY + barH, withAlpha(COL_ACCENT, fade));
+        g.fill(trackX, barY, trackX + 3, barY + barH, withAlpha(VoxymapUi.SCROLL_THUMB, fade));
     }
 
     private int btnWidth(Component label) {
@@ -1333,11 +1327,11 @@ public class MapConfigScreen extends Screen {
             int w = 46, h = 14;
             int x = cx + CONTROL_W - w;
             int y = cy - h / 2;
-            g.fill(x, y, x + w, y + h, withAlpha(b ? COL_SELECTED : COL_PANEL_OFF, alpha));
-            if (b) g.fill(x, y, x + w, y + 1, withAlpha(COL_ACCENT, alpha));
+            g.fill(x, y, x + w, y + h, withAlpha(b ? VoxymapUi.ROW_SELECTED : VoxymapUi.ROW_REST, alpha));
+            if (b) g.fill(x, y, x + w, y + 1, withAlpha(VoxymapUi.ACCENT, alpha));
             Component label = Component.translatable(b ? "voxymap.config.on" : "voxymap.config.off");
             g.text(font, label, x + (w - font.width(label)) / 2, y + 3,
-                    withAlpha(b ? COL_ACCENT : COL_TEXT, alpha));
+                    withAlpha(b ? VoxymapUi.ACCENT_TEXT : VoxymapUi.TEXT, alpha));
             return;
         }
 
@@ -1345,10 +1339,10 @@ public class MapConfigScreen extends Screen {
             String cur = String.valueOf(v);
             int w = CONTROL_W, h = 14;
             int x = cx, y = cy - h / 2;
-            g.fill(x, y, x + w, y + h, withAlpha(COL_PANEL_OFF, alpha));
-            g.fill(x, y, x + w, y + 1, withAlpha(COL_BORDER, alpha));
+            g.fill(x, y, x + w, y + h, withAlpha(VoxymapUi.SURFACE_REST, alpha));
+            g.fill(x, y, x + w, y + 1, withAlpha(VoxymapUi.BORDER_REST, alpha));
             g.text(font, Component.literal(cur), x + (w - font.width(cur)) / 2, y + 3,
-                    withAlpha(COL_ACCENT, alpha));
+                    withAlpha(VoxymapUi.ACCENT_TEXT, alpha));
             return;
         }
 
@@ -1358,10 +1352,10 @@ public class MapConfigScreen extends Screen {
             double range = Math.max(1.0, max - min);
             double t = (n - min) / range;
             int x = cx;
-            g.fill(x, cy - 1, x + SLIDER_W, cy + 1, withAlpha(0x60FFFFFF, alpha));
+            g.fill(x, cy - 1, x + SLIDER_W, cy + 1, withAlpha(VoxymapUi.SLIDER_TRACK, alpha));
             int knobX = x + (int) Math.round(t * SLIDER_W);
-            g.fill(knobX - 3, cy - 5, knobX + 3, cy + 5, withAlpha(0xFFFFFFFF, alpha));
-            g.fill(x, cy - 1, knobX, cy + 1, withAlpha(COL_ACCENT, alpha));
+            g.fill(knobX - 3, cy - 5, knobX + 3, cy + 5, withAlpha(VoxymapUi.SLIDER_KNOB, alpha));
+            g.fill(x, cy - 1, knobX, cy + 1, withAlpha(VoxymapUi.SLIDER_FILL, alpha));
             drawValue(g, it, String.valueOf(n), cx + SLIDER_W + 6, cy - 4, alpha);
             return;
         }
@@ -1372,10 +1366,10 @@ public class MapConfigScreen extends Screen {
             double span = Math.max(1.0e-9, max - min);
             double t = Math.max(0, Math.min(1, (d - min) / span));
             int x = cx;
-            g.fill(x, cy - 1, x + SLIDER_W, cy + 1, withAlpha(0x60FFFFFF, alpha));
+            g.fill(x, cy - 1, x + SLIDER_W, cy + 1, withAlpha(VoxymapUi.SLIDER_TRACK, alpha));
             int knobX = x + (int) Math.round(t * SLIDER_W);
-            g.fill(knobX - 3, cy - 5, knobX + 3, cy + 5, withAlpha(0xFFFFFFFF, alpha));
-            g.fill(x, cy - 1, knobX, cy + 1, withAlpha(COL_ACCENT, alpha));
+            g.fill(knobX - 3, cy - 5, knobX + 3, cy + 5, withAlpha(VoxymapUi.SLIDER_KNOB, alpha));
+            g.fill(x, cy - 1, knobX, cy + 1, withAlpha(VoxymapUi.SLIDER_FILL, alpha));
             drawValue(g, it, String.format(java.util.Locale.ROOT, "%.2f", d), cx + SLIDER_W + 6, cy - 4, alpha);
         }
     }
@@ -1385,7 +1379,7 @@ public class MapConfigScreen extends Screen {
             String shown = editText + "_";
             g.fill(x - 2, y - 1, x + Math.max(font.width(shown), 24) + 2, y + 10,
                     withAlpha(COL_SELECTED, alpha));
-            g.text(font, Component.literal(shown), x, y, withAlpha(COL_ACCENT, alpha));
+            g.text(font, Component.literal(shown), x, y, withAlpha(VoxymapUi.ACCENT_TEXT, alpha));
         } else {
             g.text(font, Component.literal(text), x, y, withAlpha(COL_TEXT, alpha));
         }

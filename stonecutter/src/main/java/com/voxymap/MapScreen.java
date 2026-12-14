@@ -260,15 +260,15 @@ public class MapScreen extends Screen implements WaypointUi.Host {
     // ---- theme: one accent colour, three interaction states ----
 
     /** normal buttons/panels: 75% */
-    private static final int COL_PANEL = 0xC014171C;    /** disabled: same 75%, darker colour */
-    private static final int COL_PANEL_OFF = 0xC0101216;
+    private static final int COL_PANEL = VoxymapUi.A_REST;    /** disabled: same 75%, darker colour */
+    private static final int COL_PANEL_OFF = VoxymapUi.A_DISABLED;
     /** modal dialog: 90% */
-    private static final int COL_PANEL_DIALOG = 0xE614171C;
-    private static final int COL_BORDER = 0xFF323A44;
-    private static final int COL_BORDER_OFF = 0xFF272C33;
-    private static final int COL_ACCENT = 0xFF4F9BC4;
+    private static final int COL_PANEL_DIALOG = VoxymapUi.PANEL_FLOATING;
+    private static final int COL_BORDER = VoxymapUi.BORDER_REST;
+    private static final int COL_BORDER_OFF = VoxymapUi.BORDER_DISABLED;
+    private static final int COL_ACCENT = VoxymapUi.ACCENT;
     /** Selected / enabled tint: the same deep translucent blue as the dropdown selection. */
-    private static final int COL_SELECTED = 0xC02A3A50;
+    private static final int COL_SELECTED = VoxymapUi.A_SELECTED;
     /** Track overlay: red, and the per-frame fill budget for its 2D polyline rasteriser.
      *  Counted in device pixels, so it scales with the GUI scale (~3 screen widths of line). */
     private static final int TRACK_RGB = 0xFF4040;
@@ -280,11 +280,11 @@ public class MapScreen extends Screen implements WaypointUi.Host {
     /** Notification band: below the top control row (scale slider y=8, style/3D row y=32). */
     private static final int NOTIFY_Y = 56;
     private static final long NOTIFY_MS = 2600L;
-    /** Row hover behind the cursor inside menus. */    private static final int COL_ROW_HOVER = 0x504F9BC4;
-    private static final int COL_TEXT = 0xFFE8EAED;
-    private static final int COL_TEXT_DIM = 0xFF8C949E;
-    private static final int COL_TEXT_OFF = 0xFF5A6068;
-    private static final int COL_WARN = 0xFFE0A040;
+    /** Row hover behind the cursor inside menus. */    private static final int COL_ROW_HOVER = VoxymapUi.SURFACE_HOVER;
+    private static final int COL_TEXT = VoxymapUi.TEXT;
+    private static final int COL_TEXT_DIM = VoxymapUi.DIM;
+    private static final int COL_TEXT_OFF = VoxymapUi.DISABLED;
+    private static final int COL_WARN = VoxymapUi.WARNING;
 
     private static int lerpColor(int from, int to, float t) {
         t = Math.max(0f, Math.min(1f, t));
@@ -316,35 +316,13 @@ public class MapScreen extends Screen implements WaypointUi.Host {
 
     /** Flat button, height 20, text vertically centred, tinted by the hover progress. */
     private void drawButton(GuiGraphicsExtractor g, int x, int y, int w, Component label, float hover, boolean enabled) {
-        g.fill(x, y, x + w, y + 20, enabled ? COL_PANEL : COL_PANEL_OFF);
-        // hover is a translucent overlay, exactly like the dropdown rows
-        if (enabled && hover > 0.01f) {
-            g.fill(x, y, x + w, y + 20, withAlpha(COL_ROW_HOVER, hover));
-        }
-        g.fill(x, y, x + w, y + 1, enabled ? lerpColor(COL_BORDER, COL_ACCENT, hover * 0.5f) : COL_BORDER_OFF);
-        int color = enabled ? lerpColor(COL_TEXT, 0xFFFFFFFF, hover) : COL_TEXT_OFF;
-        g.text(font, label, x + 6, y + 6, color);
+        VoxymapUi.drawFloatingButton(g, font, x, y, w, label, hover, 1f, enabled);
     }
 
-    /** Toggle button: deep blue tint while enabled (same as a selected dropdown row). */
+    /** Floating toggle over the map: A-class pre-composited state colours at fixed alpha 0.90. */
     private void drawToggle(GuiGraphicsExtractor g, String key, int x, int y, int w, Component label,
                             boolean on, boolean hovered, boolean enabled) {
-        if (!enabled) {
-            // same disabled palette as the regular buttons
-            g.fill(x, y, x + w, y + 20, COL_PANEL_OFF);
-            g.fill(x, y, x + w, y + 1, COL_BORDER_OFF);
-            g.text(font, label, x + 6, y + 6, COL_TEXT_OFF);
-            return;
-        }
-        float hov = hoverAmount(key, hovered);
-        g.fill(x, y, x + w, y + 20, on ? COL_SELECTED : COL_PANEL);
-        if (hov > 0.01f) {
-            g.fill(x, y, x + w, y + 20, withAlpha(COL_ROW_HOVER, hov));
-        }
-        g.fill(x, y, x + w, y + 1, on ? lerpColor(COL_ACCENT, 0xFFFFFFFF, hov * 0.4f)
-                : lerpColor(COL_BORDER, COL_ACCENT, hov * 0.5f));
-        g.text(font, label, x + 6, y + 6,
-                on ? 0xFFFFFFFF : lerpColor(COL_TEXT, 0xFFFFFFFF, hov));
+        VoxymapUi.drawFloatingToggle(g, font, x, y, w, label, on, enabled ? hoverAmount(key, hovered) : 0f, 1f, enabled);
     }
 
     public MapScreen() {
@@ -742,7 +720,7 @@ public class MapScreen extends Screen implements WaypointUi.Host {
         if (xaero) {
             // 1 px amber frame around the 5x5 silhouette (7x7 total): the same "Xaero" colour used
             // by the source badge in the manager.
-            g.fill(-1, -1, 6, 6, VoxymapUi.withAlpha(0xFFE0A040, opacity));
+            g.fill(-1, -1, 6, 6, VoxymapUi.withAlpha(VoxymapUi.XAERO, opacity));
         }
         // fill() end coordinates are exclusive: [0,5) is 5 px, [1,4) is the centred 3 px core
         g.fill(0, 0, 5, 5, VoxymapUi.withAlpha(0x90000000, opacity));
@@ -1264,8 +1242,8 @@ public class MapScreen extends Screen implements WaypointUi.Host {
         int ph = Math.round(unscaledH * scale);
         int x = 8;
         int y = 34;
-        g.fill(x, y, x + pw, y + ph, COL_PANEL);
-        g.fill(x, y, x + pw, y + 1, COL_BORDER);
+        g.fill(x, y, x + pw, y + ph, VoxymapUi.PANEL_FLOATING);
+        g.fill(x, y, x + pw, y + 1, VoxymapUi.ACCENT);
         var pose = g.pose();
         pose.pushMatrix();
         pose.translate(x + pad * scale, y + pad * scale);
@@ -1530,7 +1508,7 @@ public class MapScreen extends Screen implements WaypointUi.Host {
     private void drawStatusLine(GuiGraphicsExtractor g, Component text, int y, int color) {
         int w = font.width(text);
         int x = width / 2 - w / 2;
-        g.fill(x - 5, y - 2, x + w + 5, y + font.lineHeight + 2, 0x6614171C);
+        g.fill(x - 5, y - 2, x + w + 5, y + font.lineHeight + 2, VoxymapUi.PLATE_HUD);
         g.centeredText(font, text, width / 2, y, color);
     }
 
@@ -1587,7 +1565,7 @@ public class MapScreen extends Screen implements WaypointUi.Host {
         int tw = font.width(notifyText);
         int tx = width / 2 - tw / 2;
         int ty = NOTIFY_Y;
-        g.fill(tx - 5, ty - 3, tx + tw + 5, ty + font.lineHeight + 3, withAlpha(0x6614171C, alpha));
+        g.fill(tx - 5, ty - 3, tx + tw + 5, ty + font.lineHeight + 3, withAlpha(VoxymapUi.PLATE_HUD, alpha));
         g.text(font, notifyText, tx, ty, withAlpha(COL_TEXT, alpha), true);
     }
 
@@ -1705,7 +1683,7 @@ public class MapScreen extends Screen implements WaypointUi.Host {
         int panelW = hintPanelWidth();
         int textW = font.width(hint);
         int pad = 4;
-        g.fill(left, 6, left + panelW, 20, 0x6614171C);
+        g.fill(left, 6, left + panelW, 20, VoxymapUi.PLATE_HUD);
         if (textW <= panelW - pad * 2) {
             g.centeredText(font, hint, left + panelW / 2, 8, COL_TEXT);
             return;
@@ -2011,7 +1989,7 @@ public class MapScreen extends Screen implements WaypointUi.Host {
             int tw = font.width(coords);
             int tx = width / 2 - tw / 2;
             // a faint plate keeps the text readable over bright terrain
-            g.fill(tx - 5, height - 20, tx + tw + 5, height - 6, 0x6614171C);
+            g.fill(tx - 5, height - 20, tx + tw + 5, height - 6, VoxymapUi.PLATE_HUD);
             g.text(font, coords, tx, height - 16, COL_TEXT, true);
         }
     }
@@ -2029,24 +2007,24 @@ public class MapScreen extends Screen implements WaypointUi.Host {
         int rowTop = SCALE_ROW_Y;
         boolean sliderHover = mouseX >= panelLeft && mouseX <= panelRight && mouseY >= rowTop && mouseY <= rowTop + 20;
         float sliderHov = scaleEnabled ? hoverAmount("scale", sliderHover || sliderDragging) : 0f;
-        g.fill(panelLeft, rowTop, panelRight, rowTop + 20, scaleEnabled ? COL_PANEL : COL_PANEL_OFF);
-        if (scaleEnabled && sliderHov > 0.01f) {
-            g.fill(panelLeft, rowTop, panelRight, rowTop + 20, withAlpha(COL_ROW_HOVER, sliderHov));
-        }
+        int scaleFill = !scaleEnabled ? VoxymapUi.A_DISABLED : lerpColor(VoxymapUi.A_REST, VoxymapUi.A_HOVER, sliderHov);
+        g.fill(panelLeft, rowTop, panelRight, rowTop + 20, scaleFill);
         g.fill(panelLeft, rowTop, panelRight, rowTop + 1,
-                scaleEnabled ? lerpColor(COL_BORDER, COL_ACCENT, sliderHov * 0.5f) : COL_BORDER_OFF);
-        g.text(font, scaleLabel, panelLeft + 6, rowTop + 6, scaleEnabled ? COL_TEXT : COL_TEXT_OFF);
+                scaleEnabled ? lerpColor(VoxymapUi.BORDER_REST, VoxymapUi.ACCENT, sliderHov) : VoxymapUi.BORDER_DISABLED);
+        g.text(font, scaleLabel, panelLeft + 6, rowTop + 6,
+                scaleEnabled ? lerpColor(VoxymapUi.TEXT, VoxymapUi.TEXT_STRONG, sliderHov) : VoxymapUi.DISABLED);
         int sliderX = scaleSliderX();
         int sliderRight = sliderX + SCALE_SLIDER_W;
         int trackY = rowTop + 8;
-        g.fill(sliderX, trackY, sliderRight, trackY + 4, scaleEnabled ? 0xFF343A42 : 0xFF24282E);
+        g.fill(sliderX, trackY, sliderRight, trackY + 4, scaleEnabled ? VoxymapUi.SLIDER_TRACK : VoxymapUi.SLIDER_TRACK_DISABLED);
         int knobX = scaleKnobX();
         int knobW = sliderDragging || sliderHov > 0.4f ? SCALE_KNOB_W + 2 : SCALE_KNOB_W;
         int knobLeft = knobX - (knobW - SCALE_KNOB_W) / 2;
-        g.fill(sliderX, trackY, knobLeft + knobW / 2, trackY + 4, scaleEnabled ? COL_ACCENT : 0xFF3F4850);
+        g.fill(sliderX, trackY, knobLeft + knobW / 2, trackY + 4, scaleEnabled ? VoxymapUi.SLIDER_FILL : VoxymapUi.SLIDER_FILL_DISABLED);
         g.fill(knobLeft, trackY - 3, knobLeft + knobW, trackY + 7,
-                scaleEnabled ? lerpColor(COL_TEXT, 0xFFFFFFFF, sliderHov) : COL_TEXT_OFF);
-        g.text(font, scaleValue, sliderRight + 8, rowTop + 6, scaleEnabled ? COL_TEXT : COL_TEXT_OFF);
+                scaleEnabled ? lerpColor(VoxymapUi.SLIDER_KNOB, VoxymapUi.TEXT_STRONG, sliderHov) : VoxymapUi.SLIDER_KNOB_DISABLED);
+        g.text(font, scaleValue, sliderRight + 8, rowTop + 6,
+                scaleEnabled ? lerpColor(VoxymapUi.TEXT, VoxymapUi.TEXT_STRONG, sliderHov) : VoxymapUi.DISABLED);
 
         // style selector button (top-right) with an animated dropdown
         Component styleLabel = Component.translatable("voxymap.ui.styleButton", styleName(data.getStyle()));
@@ -2078,9 +2056,9 @@ public class MapScreen extends Screen implements WaypointUi.Host {
             int menuY = selY + 24;
             // the panel fades in together with its rows so the open does not pop
             g.fill(menuX, menuY, menuX + menuW, menuY + MapStyles.NAMES.length * rowH + 4,
-                    withAlpha(COL_PANEL, Math.min(1f, styleMenuT * 1.35f)));
+                    withAlpha(VoxymapUi.PANEL_FLOATING, Math.min(1f, styleMenuT * 1.35f)));
             g.fill(menuX, menuY, menuX + menuW, menuY + 1,
-                    withAlpha(COL_BORDER, Math.min(1f, styleMenuT * 1.35f)));
+                    withAlpha(VoxymapUi.ACCENT, Math.min(1f, styleMenuT * 1.35f)));
             for (int k = 0; k < MapStyles.NAMES.length; k++) {
                 float rowT = rowAlpha(styleMenuT, k);
                 if (rowT <= 0.02f) continue;
@@ -2091,12 +2069,13 @@ public class MapScreen extends Screen implements WaypointUi.Host {
                         && mouseY >= ry && mouseY <= ry + rowH;
                 float rowHov = hoverAmount(STYLE_HOVER_KEYS[k], rowHover);
                 if (selected) {
-                    g.fill(menuX, ry, menuX + menuW, ry + rowH, withAlpha(COL_SELECTED, rowT));
+                    g.fill(menuX, ry, menuX + menuW, ry + rowH, withAlpha(VoxymapUi.SURFACE_SELECTED, rowT));
                 } else if (rowHov > 0.01f) {
-                    g.fill(menuX, ry, menuX + menuW, ry + rowH, withAlpha(COL_ROW_HOVER, rowT * rowHov));
+                    g.fill(menuX, ry, menuX + menuW, ry + rowH,
+                            withAlpha(lerpColor(VoxymapUi.PANEL_BASE, VoxymapUi.SURFACE_HOVER, rowHov), rowT));
                 }
-                int rowColor = busy ? COL_TEXT_OFF
-                        : (selected ? COL_ACCENT : lerpColor(COL_TEXT, 0xFFFFFFFF, rowHov));
+                int rowColor = busy ? VoxymapUi.DISABLED
+                        : (selected ? VoxymapUi.ACCENT_TEXT : lerpColor(VoxymapUi.TEXT, VoxymapUi.TEXT_STRONG, rowHov));
                 g.text(font, styleName(st), menuX + 6, ry + 6, withAlpha(rowColor, rowT));
             }
         }
@@ -2152,9 +2131,6 @@ public class MapScreen extends Screen implements WaypointUi.Host {
         drawButton(g, 8, 8, cw, cfg,
                 hoverAmount("config", mouseX >= 8 && mouseX <= 8 + cw && mouseY >= 8 && mouseY <= 28),
                 true);
-        if (configPressT > 0.01f) {
-            g.fill(8, 8, 8 + cw, 28, withAlpha(COL_ACCENT, configPressT * 0.45f));
-        }
     }
 
     private void drawRenderDistanceBox(GuiGraphicsExtractor g) {
@@ -2254,9 +2230,9 @@ public class MapScreen extends Screen implements WaypointUi.Host {
         MapData data = MapData.INSTANCE;
         OversizeBox box = oversizeBox();
         boolean hasSafe = data.oversizeSafePixelBlocks > 0;
-        g.fill(0, 0, width, height, 0x99000000);
+        g.fill(0, 0, width, height, VoxymapUi.SCRIM);
         g.fill(box.x(), box.y(), box.x() + box.w(), box.y() + box.h(), COL_PANEL_DIALOG);
-        g.fill(box.x(), box.y(), box.x() + box.w(), box.y() + 1, COL_BORDER);
+        g.fill(box.x(), box.y(), box.x() + box.w(), box.y() + 1, VoxymapUi.ACCENT);
         g.centeredText(font, Component.translatable("voxymap.ui.oversize.title"),
                 width / 2, box.y() + 10, COL_WARN);
         int ty = box.y() + 10 + font.lineHeight + 10;
@@ -2324,9 +2300,9 @@ public class MapScreen extends Screen implements WaypointUi.Host {
      */
     private void drawLodWarning(GuiGraphicsExtractor g, int mouseX, int mouseY) {
         DialogBox box = dialogBox();
-        g.fill(0, 0, width, height, 0x99000000);
+        g.fill(0, 0, width, height, VoxymapUi.SCRIM);
         g.fill(box.x(), box.y(), box.x() + box.w(), box.y() + box.h(), COL_PANEL_DIALOG);
-        g.fill(box.x(), box.y(), box.x() + box.w(), box.y() + 1, COL_BORDER);
+        g.fill(box.x(), box.y(), box.x() + box.w(), box.y() + 1, VoxymapUi.ACCENT);
         g.centeredText(font, Component.translatable("voxymap.ui.lodWarning.title"),
                 width / 2, box.y() + 10, COL_WARN);
         int ty = box.y() + 10 + font.lineHeight + 8;
@@ -2343,9 +2319,9 @@ public class MapScreen extends Screen implements WaypointUi.Host {
     /** Early-development notice with a permanent "don't show again" option. */
     private void drawStartNotice(GuiGraphicsExtractor g, int mouseX, int mouseY) {
         DialogBox box = startNoticeBox();
-        g.fill(0, 0, width, height, 0x99000000);
+        g.fill(0, 0, width, height, VoxymapUi.SCRIM);
         g.fill(box.x(), box.y(), box.x() + box.w(), box.y() + box.h(), COL_PANEL_DIALOG);
-        g.fill(box.x(), box.y(), box.x() + box.w(), box.y() + 1, COL_BORDER);
+        g.fill(box.x(), box.y(), box.x() + box.w(), box.y() + 1, VoxymapUi.ACCENT);
         g.centeredText(font, Component.translatable("voxymap.ui.startNotice.title"),
                 width / 2, box.y() + 10, COL_ACCENT);
         int ty = box.y() + 10 + font.lineHeight + 8;
@@ -2377,13 +2353,7 @@ public class MapScreen extends Screen implements WaypointUi.Host {
     private void drawDialogButton(GuiGraphicsExtractor g, int x, int y, int w, int h, Component label, int accent, int mouseX, int mouseY) {
         boolean hovered = mouseX >= x && mouseX <= x + w && mouseY >= y && mouseY <= y + h;
         float hov = hoverAmount("dialog:" + label.getString(), hovered);
-        g.fill(x, y, x + w, y + h, COL_PANEL);
-        if (hov > 0.01f) {
-            g.fill(x, y, x + w, y + h, withAlpha(COL_ROW_HOVER, hov));
-        }
-        g.fill(x, y, x + w, y + 1, lerpColor(accent, 0xFFFFFFFF, hov * 0.3f));
-        g.centeredText(font, label, x + w / 2, y + (h - font.lineHeight) / 2 + 1,
-                lerpColor(COL_TEXT, 0xFFFFFFFF, hov));
+        VoxymapUi.drawDialogButton(g, font, x, y, w, h, label, accent, hov, 1f);
     }
 
 
@@ -2490,9 +2460,9 @@ public class MapScreen extends Screen implements WaypointUi.Host {
             if (VoxyMapConfig.BIOME_LABEL_BACKGROUND.get()) {
                 int bx0 = -info.width / 2 - 2;
                 int by0 = -font.lineHeight / 2 - 1;
-                g.fill(bx0, by0, bx0 + info.width + 4, by0 + font.lineHeight + 2, 0x5514171C);
+                g.fill(bx0, by0, bx0 + info.width + 4, by0 + font.lineHeight + 2, VoxymapUi.PLATE_LABEL);
             }
-            g.text(font, info.text, -(int) (info.width / 2f), -font.lineHeight / 2, 0xFFFFFFFF, true);
+            g.text(font, info.text, -(int) (info.width / 2f), -font.lineHeight / 2, VoxymapUi.TEXT_STRONG, true);
             g.pose().popMatrix();
         }
     }
@@ -2555,9 +2525,9 @@ public class MapScreen extends Screen implements WaypointUi.Host {
             if (VoxyMapConfig.BIOME_LABEL_BACKGROUND.get()) {
                 int bx0 = -info.width / 2 - 2;
                 int by0 = -font.lineHeight / 2 - 1;
-                g.fill(bx0, by0, bx0 + info.width + 4, by0 + font.lineHeight + 2, 0x5514171C);
+                g.fill(bx0, by0, bx0 + info.width + 4, by0 + font.lineHeight + 2, VoxymapUi.PLATE_LABEL);
             }
-            g.text(font, info.text, -(int) (info.width / 2f), -font.lineHeight / 2, 0xFFFFFFFF, true);
+            g.text(font, info.text, -(int) (info.width / 2f), -font.lineHeight / 2, VoxymapUi.TEXT_STRONG, true);
             g.pose().popMatrix();
             labels3dDrawn++;
         }
@@ -2654,8 +2624,8 @@ public class MapScreen extends Screen implements WaypointUi.Host {
         int y = Math.min(menuY, height - h - 4);
         float t = contextMenuT;
         // panel fades in with its rows
-        g.fill(x, y, x + w, y + h, withAlpha(COL_PANEL, Math.min(1f, t * 1.35f)));
-        g.fill(x, y, x + w, y + 1, withAlpha(COL_BORDER, Math.min(1f, t * 1.35f)));
+        g.fill(x, y, x + w, y + h, withAlpha(VoxymapUi.PANEL_FLOATING, Math.min(1f, t * 1.35f)));
+        g.fill(x, y, x + w, y + 1, withAlpha(VoxymapUi.ACCENT, Math.min(1f, t * 1.35f)));
         int row = 0;
         drawMenuRow(g, x, y + 2 + rowH * row++, w, rowH, copy, "ctx:copy", mouseX, mouseY, rowAlpha(t, 0));
         if (teleport) {
@@ -2681,9 +2651,10 @@ public class MapScreen extends Screen implements WaypointUi.Host {
         boolean hovered = alpha > 0.5f && mouseX >= x && mouseX <= x + w && mouseY >= y && mouseY <= y + rowH;
         float hov = hoverAmount(hoverKey, hovered);
         if (hov > 0.01f) {
-            g.fill(x, y, x + w, y + rowH, withAlpha(COL_ROW_HOVER, alpha * hov));
+            g.fill(x, y, x + w, y + rowH,
+                    withAlpha(lerpColor(VoxymapUi.PANEL_BASE, VoxymapUi.SURFACE_HOVER, hov), alpha));
         }
-        g.text(font, label, x + 8, y + 6, withAlpha(lerpColor(COL_TEXT, 0xFFFFFFFF, hov), alpha));
+        g.text(font, label, x + 8, y + 6, withAlpha(lerpColor(VoxymapUi.TEXT, VoxymapUi.TEXT_STRONG, hov), alpha));
     }
 
     private void exportMap() {
