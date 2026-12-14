@@ -312,5 +312,6 @@
   "voxymap.config.voxyWaypointsInWorld": "在世界中显示内置路径点",
   "voxymap.config.desc.voxyWaypointsInWorld": "通过 Xaero 的世界路径点渲染显示内置路径点。需要 Xaero's Minimap；只读。隐藏的路径点不会显示。",
   "voxymap.waypoints.builtinOn": "内置路径：显示",
-  "voxymap.waypoints.builtinOff": "内置路径：隐藏"
+  "voxymap.waypoints.builtinOff": "内置路径：隐藏",
+  "voxymap.waypoints.show": "显示路径点"
 }

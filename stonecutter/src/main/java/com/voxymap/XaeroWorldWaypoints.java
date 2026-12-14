@@ -34,7 +34,8 @@ public final class XaeroWorldWaypoints {
         if (provider == null || collectingList == null) return;
         try {
             if (!provider.getClass().getName().endsWith(".WaypointWorldRenderProvider")) return;
-            if (!VoxyMapConfig.VOXY_WAYPOINTS.get() || !VoxyMapConfig.VOXY_WAYPOINTS_IN_WORLD.get()) return;
+            if (!VoxyMapConfig.SHOW_WAYPOINTS.get() || !VoxyMapConfig.VOXY_WAYPOINTS.get()
+                    || !VoxyMapConfig.VOXY_WAYPOINTS_IN_WORLD.get()) return;
             if (!probe()) return;
             Minecraft mc = Minecraft.getInstance();
             if (mc.level == null || mc.player == null) return;

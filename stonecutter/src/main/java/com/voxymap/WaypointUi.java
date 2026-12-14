@@ -53,7 +53,7 @@ public final class WaypointUi {
     private static final int ACT_XAERO_ADD = 6;
     private static final int ACT_SAVE = 7;
     private static final int ACT_CANCEL = 8;
-    private static final int ACT_TOGGLE_BUILTIN = 9;
+    private static final int ACT_TOGGLE_WAYPOINTS = 9;
 
     private static final class Btn {
         final int action;
@@ -525,8 +525,8 @@ public final class WaypointUi {
             case ACT_SAVE:
                 saveEdit();
                 break;
-            case ACT_TOGGLE_BUILTIN:
-                VoxyMapConfig.VOXY_WAYPOINTS.set(!VoxyMapConfig.VOXY_WAYPOINTS.get());
+            case ACT_TOGGLE_WAYPOINTS:
+                VoxyMapConfig.SHOW_WAYPOINTS.set(!VoxyMapConfig.SHOW_WAYPOINTS.get());
                 VoxyMapConfig.save();
                 error = "";
                 break;
@@ -798,8 +798,7 @@ public final class WaypointUi {
         Btn add = fitted(font, ACT_ADD, tr("voxymap.waypoints.add"), 112);
         add.x = bodyX; add.y = footerTop; add.h = BTN_H;
         buttons.add(add);
-        Btn toggle = fitted(font, ACT_TOGGLE_BUILTIN,
-                tr(VoxyMapConfig.VOXY_WAYPOINTS.get() ? "voxymap.waypoints.builtinOn" : "voxymap.waypoints.builtinOff"), 132);
+        Btn toggle = fitted(font, ACT_TOGGLE_WAYPOINTS, tr("voxymap.waypoints.show"), 132);
         toggle.x = bodyX + add.w + BTN_GAP;
         toggle.y = footerTop;
         toggle.h = BTN_H;
@@ -1119,13 +1118,29 @@ public final class WaypointUi {
         if (mode == Mode.CONFIRM_DELETE) {
             int accent = b.action == ACT_DELETE ? VoxymapUi.COL_WARN : VoxymapUi.COL_ACCENT;
             VoxymapUi.drawDialogButton(g, font, b.x, b.y, b.w, b.h, b.label, accent, bh, fade);
-        } else if (b.action == ACT_ADD || b.action == ACT_CLOSE || b.action == ACT_XAERO_ADD || b.action == ACT_TOGGLE_BUILTIN) {
+        } else if (b.action == ACT_TOGGLE_WAYPOINTS) {
+            drawWaypointToggle(g, font, b, bh, fade);
+        } else if (b.action == ACT_ADD || b.action == ACT_CLOSE || b.action == ACT_XAERO_ADD) {
             VoxymapUi.drawBottomButton(g, font, b.x, b.y, b.w, b.label, bh, fade, b.enabled);
         } else {
             int accent = b.action == ACT_SAVE ? VoxymapUi.COL_ACCENT : VoxymapUi.COL_BORDER;
             if (b.action == ACT_DELETE && mode == Mode.MANAGER) accent = VoxymapUi.COL_WARN;
             VoxymapUi.drawSmallButton(g, font, b.x, b.y, b.w, b.h, b.label, accent, bh, fade, b.enabled);
         }
+    }
+
+    /** Fixed-label display toggle: blue when waypoints are shown, grey when switched off. */
+    private void drawWaypointToggle(GuiGraphicsExtractor g, Font font, Btn b, float hover, float fade) {
+        boolean on = VoxyMapConfig.SHOW_WAYPOINTS.get();
+        int state = on ? VoxymapUi.COL_ACCENT : VoxymapUi.COL_DIM;
+        g.fill(b.x, b.y, b.x + b.w, b.y + b.h, VoxymapUi.withAlpha(on ? VoxymapUi.COL_SELECTED : VoxymapUi.COL_PANEL_OFF, fade));
+        if (hover > 0.01f) {
+            g.fill(b.x, b.y, b.x + b.w, b.y + b.h, VoxymapUi.withAlpha(VoxymapUi.COL_ROW_HOVER, fade * hover));
+        }
+        g.fill(b.x, b.y, b.x + b.w, b.y + 1,
+                VoxymapUi.withAlpha(VoxymapUi.lerpColor(state, 0xFFFFFFFF, hover * 0.3f), fade));
+        g.text(font, b.label, b.x + 6, b.y + (b.h - font.lineHeight) / 2 + 1,
+                VoxymapUi.withAlpha(VoxymapUi.lerpColor(state, 0xFFFFFFFF, hover * 0.45f), fade));
     }
 
     // ---- small pure helpers -------------------------------------------------------------------

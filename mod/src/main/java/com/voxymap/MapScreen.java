@@ -2413,6 +2413,7 @@ public class MapScreen extends Screen implements WaypointUi.Host {
     }
 
     private void drawXaeroWaypoints(GuiGraphicsExtractor g, MapData data, double uiScale) {
+        if (!VoxyMapConfig.SHOW_WAYPOINTS.get()) return;
         List<XaeroWaypoints.Wp> waypoints = xaeroWpSnapshot();
         if (waypoints.isEmpty()) return;
         int pb = Math.max(1, data.getPixelBlocks());
@@ -2440,7 +2441,7 @@ public class MapScreen extends Screen implements WaypointUi.Host {
      * ring is reserved for Xaero entries.
      */
     private void drawBuiltinWaypoints(GuiGraphicsExtractor g, MapData data, double uiScale) {
-        if (!VoxyMapConfig.VOXY_WAYPOINTS.get()) return;
+        if (!VoxyMapConfig.SHOW_WAYPOINTS.get() || !VoxyMapConfig.VOXY_WAYPOINTS.get()) return;
         List<BuiltinWaypoints.Entry> waypoints = BuiltinWaypoints.all();
         if (waypoints.isEmpty()) return;
         int pb = Math.max(1, data.getPixelBlocks());
@@ -2468,6 +2469,7 @@ public class MapScreen extends Screen implements WaypointUi.Host {
      * list so a waypoint name never floats over a button.
      */
     private void drawXaeroWaypoints3d(GuiGraphicsExtractor g) {
+        if (!VoxyMapConfig.SHOW_WAYPOINTS.get()) return;
         List<XaeroWaypoints.Wp> waypoints = xaeroWpSnapshot();
         if (waypoints.isEmpty() || cam3d == null) return;
         double eyeX = cam3d.eyeX();
@@ -2499,7 +2501,7 @@ public class MapScreen extends Screen implements WaypointUi.Host {
     }
 
     private void drawBuiltinWaypoints3d(GuiGraphicsExtractor g) {
-        if (!VoxyMapConfig.VOXY_WAYPOINTS.get() || cam3d == null) return;
+        if (!VoxyMapConfig.SHOW_WAYPOINTS.get() || !VoxyMapConfig.VOXY_WAYPOINTS.get() || cam3d == null) return;
         List<BuiltinWaypoints.Entry> waypoints = BuiltinWaypoints.all();
         if (waypoints.isEmpty()) return;
         double eyeX = cam3d.eyeX();

@@ -201,6 +201,8 @@ public final class VoxyMapConfig {
     public static final Value<Boolean> VOXY_WAYPOINT_LABELS = new Value<>("voxyWaypointLabels", true);
     /** Draw built-in waypoints in the world through Xaero's in-world renderer when Xaero is installed. */
     public static final Value<Boolean> VOXY_WAYPOINTS_IN_WORLD = new Value<>("voxyWaypointsInWorld", true);
+    /** Master switch for all waypoints drawn by Voxy Map (built-in map/world and Xaero map layers). Never touches Xaero's own world renderer. */
+    public static final Value<Boolean> SHOW_WAYPOINTS = new Value<>("showWaypoints", true);
 
     private VoxyMapConfig() {
     }

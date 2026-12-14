@@ -312,5 +312,6 @@
   "voxymap.config.voxyWaypointsInWorld": "Mostrar puntos integrados en el mundo",
   "voxymap.config.desc.voxyWaypointsInWorld": "Muestra los puntos integrados en el mundo mediante el renderizador de Xaero. Requiere Xaero's Minimap; solo lectura. Los puntos ocultos siguen ocultos.",
   "voxymap.waypoints.builtinOn": "Integrados: SÍ",
-  "voxymap.waypoints.builtinOff": "Integrados: NO"
+  "voxymap.waypoints.builtinOff": "Integrados: NO",
+  "voxymap.waypoints.show": "Mostrar puntos"
 }

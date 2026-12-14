@@ -312,5 +312,6 @@
   "voxymap.config.voxyWaypointsInWorld": "Eingebaute Wegpunkte in der Welt anzeigen",
   "voxymap.config.desc.voxyWaypointsInWorld": "Eingebaute Wegpunkte über Xaeros In-World-Wegpunktdarstellung anzeigen. Benötigt Xaero's Minimap; schreibgeschützt. Ausgeblendete Wegpunkte bleiben verborgen.",
   "voxymap.waypoints.builtinOn": "Eingebaut: AN",
-  "voxymap.waypoints.builtinOff": "Eingebaut: AUS"
+  "voxymap.waypoints.builtinOff": "Eingebaut: AUS",
+  "voxymap.waypoints.show": "Wegpunkte zeigen"
 }
