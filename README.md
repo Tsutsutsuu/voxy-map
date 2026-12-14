@@ -20,7 +20,8 @@ Works best together with **Voxy SeedGen** — it pre-generates distant terrain f
 - **See the whole world at a glance** — the map is built directly from the LOD data Voxy has already stored, so opening it shows the entire explored world at once; nothing is loaded or generated while the map is open, and newly explored areas appear on the map as you play.
 - **Opens fast, runs well** — the first open takes a few seconds, and each world keeps its own cache, so afterwards (even after restarting the game) it opens almost instantly; while the map is open, world rendering is paused so the frame rate goes to the map.
 - **An immersive 3D map** — GPU-rendered voxel terrain at a true 1:1 scale: middle-click switches, drag to orbit, scroll to zoom; it updates live, stays smooth, and 2D/3D switch seamlessly.
-- **Works with your pack** — Fabric 26.2 / 26.1.2 and NeoForge 1.21.1; supports Voxy SeedGen, terrain mods and biome mods; 9 languages, and shows (and adds) Xaero's Minimap waypoints.
+- **Waypoints, built in and Xaero-compatible** — Voxy Map keeps its own waypoints per save and dimension (right-click the map to add one, the bottom-left **Waypoints** button opens the manager/editor). When Xaero's Minimap is installed its waypoints also appear in the same manager with an amber **XAERO** badge and can be edited, hidden or deleted there through Xaero; on the map they carry a thin amber ring.
+- **Works with your pack** — Fabric 26.2 / 26.1.2 and NeoForge 1.21.1; supports Voxy SeedGen, terrain mods and biome mods; 9 languages; built-in waypoints plus Xaero's Minimap waypoints.
 - **Looks good and is easy to tune** — seven palettes (default: the 200-colour **Block colours** material palette), contours, hillshade, water-depth shading, biome borders and labels, a right-click menu (copy / teleport / export PNG), per-world memory, and an in-game config screen where every option is explained.
 
 ## Screenshots
@@ -84,7 +85,8 @@ Using the **Tectonic mod**'s "i use voxy btw" preset terrain, Voxy SeedGen dista
 | Pan | Hold left mouse button and drag |
 | Switch 2D ↔ 3D | Middle-click, or the **3D** button at the top-right |
 | Orbit the 3D camera | Hold middle mouse button and drag |
-| Map menu | Right mouse button (copy coordinates / teleport / export PNG / add a Xaero waypoint) |
+| Map menu | Right mouse button (copy coordinates / teleport / add waypoint / export PNG / add a Xaero waypoint) |
+| Waypoint manager | Bottom-left **Waypoints** button; **Add here** creates a waypoint at the player. No extra key binding. |
 | Toggle player track | Bottom-left **track** button |
 | Debug panel | `Q` |
 | Close | `Esc` |
@@ -94,7 +96,7 @@ Using the **Tectonic mod**'s "i use voxy btw" preset terrain, Voxy SeedGen dista
 - **9 languages**: English, 简体中文, 繁體中文, 日本語, Русский, Deutsch, Français, Español, Português (BR); all text is translatable, so resource packs can override or add languages.
 - **Terrain mods**: the sea level and colour range are read from the world's actual data, so custom terrain keeps the right coastline and colour spread (the screenshots use Tectonic terrain).
 - **Biome mods**: biome names and borders come from the data stored for the world, and modded biomes follow the game language.
-- **Xaero's Minimap (optional)**: reads waypoints from Minimap, and lets you add one from Voxy Map's right-click menu.
+- **Xaero's Minimap (optional)**: Voxy Map's own waypoints work without it. With it installed, Xaero's waypoints are listed in Voxy Map's manager with an amber **XAERO** badge and their set name; you can add one from the right-click menu or the manager, and edit/hide/delete normal Xaero waypoints there (saved through Xaero itself, respecting Xaero's editing setting). Disabled Xaero waypoints appear as hidden.
 - **NeoForge 1.21.1 + Roxy**: use **Voxy SeedGen 0.3.0**, not 0.3.1. SeedGen 0.3.1 targets native Voxy 0.6.0; under Roxy's translated Voxy 0.2.16 its mixins read `sectionRenderDistance` as `int` (Roxy exposes `float`) and expect different `saveSection`/`Logger` signatures, so loading terrain crashes. SeedGen 0.3.0 works with Roxy + Voxy 0.2.16.
 - Client-side only — nothing needs to be installed on the server.
 
@@ -152,7 +154,8 @@ MIT — see [LICENSE](LICENSE). Icon and screenshots © Tsutsutsuu.
 - **一眼看完整张地图** —— 地图直接用 Voxy 已经存下的 LOD 数据构建，打开就是整片探索过的世界；开图期间不加载、不生成任何东西，之后探索到的新区域也会实时出现在地图上。
 - **开得快，性能好** —— 首次打开几秒出图，每个世界都有自己的缓存，之后（包括重启游戏后）几乎秒开；开图时世界渲染会暂停，帧率全留给地图。
 - **沉浸式的 3D 地图** —— GPU 渲染、按真实 1:1 渲染的体素地形：中键拖动就能切换；拖动环绕、滚轮缩放，实时刷新，性能好。2D 模式和 3D 模式之间无缝切换。
-- **兼容你的整合包** —— Fabric 26.2 / 26.1.2 与 NeoForge 1.21.1 都能用；支持 Voxy SeedGen、地形模组和群系模组；9 种语言。支持显示和添加 Xaero 中的路径点。
+- **自带路径点，也兼容 Xaero** —— Voxy Map 自带独立路径点，每个存档的每个维度分开保存（地图右键即可添加；左下角「路径点」按钮打开管理器/编辑器）。安装 Xaero's Minimap 后，Xaero 路径点也会出现在同一个管理器里，带琥珀色 **XAERO** 徽标，可在其中通过 Xaero 编辑、隐藏或删除；地图上的 Xaero 标记额外带细琥珀色外圈。
+- **兼容你的整合包** —— Fabric 26.2 / 26.1.2 与 NeoForge 1.21.1 都能用；支持 Voxy SeedGen、地形模组和群系模组；9 种语言；自带路径点并支持 Xaero's Minimap 路径点。
 - **好看也好调** —— 7 套配色（默认：**方块颜色**的 200 色材质色表）、等高线、山体阴影、水深着色、群系边界与标签、右键菜单（复制 / 传送 / 导出 PNG）、每个世界独立记忆，以及每项都有说明的游戏内配置屏。
 
 ## 截图
@@ -216,7 +219,8 @@ MIT — see [LICENSE](LICENSE). Icon and screenshots © Tsutsutsuu.
 | 平移 | 按住鼠标左键拖拽 |
 | 2D ↔ 3D 切换 | 中键短按，或右上角 **3D** 按钮 |
 | 3D 环绕 / 旋转 | 按住鼠标中键拖拽 |
-| 地图菜单 | 鼠标右键（复制坐标 / 传送 / 导出 PNG / 在 Xaero 添加路径点） |
+| 地图菜单 | 鼠标右键（复制坐标 / 传送 / 添加路径点 / 导出 PNG / 在 Xaero 添加路径点） |
+| 路径点管理器 | 左下角「路径点」按钮；「在此新增」在玩家位置创建路径点。不新加快捷键。 |
 | 显示 / 隐藏轨迹 | 左下「轨迹」按钮 |
 | 调试面板 | `Q` |
 | 关闭地图 | `Esc` |
@@ -226,7 +230,7 @@ MIT — see [LICENSE](LICENSE). Icon and screenshots © Tsutsutsuu.
 - **9 种语言**：English、简体中文、繁體中文、日本語、Русский、Deutsch、Français、Español、Português (BR)；所有文本都可翻译，资源包可以覆盖或新增语言。
 - **地形模组**：海平面与高度色带都按世界实际数据来，自定义地形也能保持正确的海岸线和配色层次（截图使用 Tectonic 地形）。
 - **群系模组**：群系名称与边界来自世界存下的数据，模组群系会跟随游戏语言显示。
-- **Xaero's Minimap（可选）**：从 Minimap 读取路径点，在 Voxy Map 中右键添加路径点。
+- **Xaero's Minimap（可选）**：不装也能使用 Voxy Map 自带路径点。安装后，Xaero 路径点会连同所属集合显示在 Voxy Map 管理器中，带琥珀色 **XAERO** 徽标；可从右键菜单或管理器添加，也可在管理器中编辑、隐藏或删除普通 Xaero 路径点（通过 Xaero 自身保存并遵循其编辑权限设置）。被停用的 Xaero 路径点显示为已隐藏。
 - **NeoForge 1.21.1 + Roxy**：请使用 **Voxy SeedGen 0.3.0**，不要用 0.3.1。0.3.1 面向原生 Voxy 0.6.0；在 Roxy 翻译的 Voxy 0.2.16 下，它的 mixin 按 `int` 读取 `sectionRenderDistance`（Roxy 为 `float`），且 `saveSection`/`Logger` 签名也不同，加载地形会崩溃。0.3.0 与 Roxy + Voxy 0.2.16 可用。
 - 纯客户端模组，不需要安装在服务端。
 
@@ -259,4 +263,3 @@ MIT — see [LICENSE](LICENSE). Icon and screenshots © Tsutsutsuu.
 ## 许可证
 
 MIT，详见 [LICENSE](LICENSE)。图标与截图 © Tsutsutsuu。
-

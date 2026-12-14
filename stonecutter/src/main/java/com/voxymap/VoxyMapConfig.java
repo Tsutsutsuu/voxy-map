@@ -195,6 +195,10 @@ public final class VoxyMapConfig {
     public static final Value<Boolean> XAERO_WAYPOINTS = new Value<>("xaeroWaypoints", true);
     /** Draw the waypoint names next to the markers (off = only the coloured dots). */
     public static final Value<Boolean> XAERO_WAYPOINT_LABELS = new Value<>("xaeroWaypointLabels", true);
+    /** Draw Voxy Map's own built-in waypoints (stored in voxymap-waypoints, independent of Xaero). */
+    public static final Value<Boolean> VOXY_WAYPOINTS = new Value<>("voxyWaypoints", true);
+    /** Draw the built-in waypoint names next to their markers (off = only the coloured dots). */
+    public static final Value<Boolean> VOXY_WAYPOINT_LABELS = new Value<>("voxyWaypointLabels", true);
 
     private VoxyMapConfig() {
     }
@@ -332,4 +336,3 @@ public final class VoxyMapConfig {
         }
     }
 }
-

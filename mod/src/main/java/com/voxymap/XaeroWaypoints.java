@@ -64,7 +64,11 @@ public final class XaeroWaypoints {
 
     /** One waypoint as drawn on the map (name already localized, colour already resolved). */
     public static final class Wp {
+        /** Stable within one snapshot, used by the manager to keep its selection. */
+        public final String id;
         public final String name;
+        /** Raw Xaero name (may be a translation key); what the edit form writes back. */
+        public final String rawName;
         public final String initials;
         public final int x;
         public final int y;
@@ -73,9 +77,20 @@ public final class XaeroWaypoints {
         public final boolean server;
         /** False when the waypoint has no meaningful Y (Xaero's "y not included"): draw on terrain. */
         public final boolean hasY;
+        public final String setName;
+        public final boolean disabled;
+        public final boolean temporary;
+        final Object handle;
+        final Object setHandle;
+        final Object worldHandle;
+        final Object sessionHandle;
 
-        Wp(String name, String initials, int x, int y, int z, int rgb, boolean server, boolean hasY) {
+        Wp(String id, String name, String rawName, String initials, int x, int y, int z, int rgb,
+           boolean server, boolean hasY, String setName, boolean disabled, boolean temporary,
+           Object handle, Object setHandle, Object worldHandle, Object sessionHandle) {
+            this.id = id;
             this.name = name;
+            this.rawName = rawName;
             this.initials = initials;
             this.x = x;
             this.y = y;
@@ -83,6 +98,19 @@ public final class XaeroWaypoints {
             this.rgb = rgb;
             this.server = server;
             this.hasY = hasY;
+            this.setName = setName;
+            this.disabled = disabled;
+            this.temporary = temporary;
+            this.handle = handle;
+            this.setHandle = setHandle;
+            this.worldHandle = worldHandle;
+            this.sessionHandle = sessionHandle;
+        }
+
+        /** True when this entry belongs to a normal, persistent Xaero waypoint we may edit/delete. */
+        public boolean editableFields() {
+            return !server && !temporary && handle != null && setHandle != null
+                    && worldHandle != null && sessionHandle != null;
         }
     }
 
@@ -128,6 +156,24 @@ public final class XaeroWaypoints {
     private static Method mIsDisabled;
     private static Method mIsServerWaypoint;
     private static Method mIsYIncluded;
+    private static Method mIsTemporary;
+
+    // --- waypoint management capability (edit / delete / save through Xaero's own objects) ----
+    private static boolean manageProbed;
+    private static boolean manageUsable;
+    private static String lastError = "";
+    private static Method mSetGetName;
+    private static Method mSetRemove;
+    private static Method mSetAdd;
+    private static Method mSetNameSet;
+    private static Method mSetXSet;
+    private static Method mSetYSet;
+    private static Method mSetZSet;
+    private static Method mSetColorSet;
+    private static Method mSetDisabledSet;
+    private static Method mSetYIncludedSet;
+    private static Method mGetWorldManagerIO;
+    private static Method mSaveWorld;
 
     // --- add-waypoint dialog capability ------------------------------------------------------
     private static Constructor<?> ctorAddWaypoint;   // full: +double fScale +forcedCoordSrcWorld
@@ -262,7 +308,55 @@ public final class XaeroWaypoints {
                 System.out.println("[voxymap] xaero probe failed, will retry: " + t);
             }
         }
-        if (usable) probeDialog();
+        if (usable) {
+            probeManagement();
+            probeDialog();
+        }
+    }
+
+    /**
+     * Resolves the management capability independently of reading and the add dialog: an older
+     * Xaero build without these accessors keeps the map drawing working and simply makes Xaero
+     * rows read-only in the manager.
+     */
+    private static void probeManagement() {
+        if (!usable || manageProbed) return;
+        manageProbed = true;
+        try {
+            Class<?> cMinimapSession = xaeroClass("xaero.hud.minimap.module.MinimapSession");
+            Class<?> cWorld = xaeroClass("xaero.common.minimap.waypoints.WaypointWorld");
+            Class<?> cWorldBase = xaeroClass("xaero.hud.minimap.world.MinimapWorld");
+            Class<?> cSetBase = xaeroClass("xaero.hud.minimap.waypoint.set.WaypointSet");
+            Class<?> cSetCommon = xaeroClass("xaero.common.minimap.waypoints.WaypointSet");
+            Class<?> cWaypoint = xaeroClass("xaero.common.minimap.waypoints.Waypoint");
+            mSetGetName = cSetBase.getMethod("getName");
+            mSetRemove = cSetBase.getMethod("remove", cWaypoint);
+            mSetAdd = cSetBase.getMethod("add", cWaypoint);
+            mSetNameSet = cWaypoint.getMethod("setName", String.class);
+            mSetXSet = cWaypoint.getMethod("setX", int.class);
+            mSetYSet = cWaypoint.getMethod("setY", int.class);
+            mSetZSet = cWaypoint.getMethod("setZ", int.class);
+            mSetColorSet = cWaypoint.getMethod("setColor", int.class);
+            mSetDisabledSet = cWaypoint.getMethod("setDisabled", boolean.class);
+            try {
+                mSetYIncludedSet = cWaypoint.getMethod("setYIncluded", boolean.class);
+            } catch (Throwable ignored) {
+                mSetYIncludedSet = null;
+            }
+            try {
+                mIsTemporary = cWaypoint.getMethod("isTemporary");
+            } catch (Throwable ignored) {
+                mIsTemporary = null;
+            }
+            mGetWorldManagerIO = cMinimapSession.getMethod("getWorldManagerIO");
+            Class<?> cIo = mGetWorldManagerIO.getReturnType();
+            mSaveWorld = cIo.getMethod("saveWorld", cWorldBase);
+            manageUsable = true;
+            if (debug()) System.out.println("[voxymap] xaero waypoint management ready");
+        } catch (Throwable t) {
+            manageUsable = false;
+            System.out.println("[voxymap] xaero waypoint management unavailable: " + t);
+        }
     }
 
     private static void probeDialog() {
@@ -355,6 +449,19 @@ public final class XaeroWaypoints {
      * Empty when Xaero is missing, the player is not in a world, or anything failed.
      */
     public static List<Wp> snapshot() {
+        return snapshotInternal(false);
+    }
+
+    /**
+     * All waypoints including Xaero's disabled ones, with the handles the manager needs to edit
+     * or delete them. Independent of {@code xaeroWaypoints}: hiding the overlay must not hide
+     * them from the manager.
+     */
+    public static List<Wp> snapshotForManagement() {
+        return snapshotInternal(true);
+    }
+
+    private static List<Wp> snapshotInternal(boolean includeDisabled) {
         if (!available()) return List.of();
         try {
             Object session = currentSession();
@@ -387,9 +494,14 @@ public final class XaeroWaypoints {
             for (Object set : iterable) {
                 if (set == null) continue;
                 setCount++;
+                String setName = "";
+                try {
+                    if (mSetGetName != null) setName = String.valueOf(mSetGetName.invoke(set));
+                } catch (Throwable ignored) {
+                }
                 Object waypoints = waypointList(set);
                 if (!(waypoints instanceof Iterable<?> ws)) continue;
-                for (Object wp : ws) add(out, seen, wp);
+                for (Object wp : ws) add(out, seen, wp, set, world, manager, setName, includeDisabled);
             }
             if (debug() && out.size() != lastLoggedCount) {
                 lastLoggedCount = out.size();
@@ -428,9 +540,11 @@ public final class XaeroWaypoints {
         }
     }
 
-    private static void add(List<Wp> out, Set<String> seen, Object wp) throws Exception {
+    private static void add(List<Wp> out, Set<String> seen, Object wp, Object set, Object world,
+                            Object manager, String setName, boolean includeDisabled) throws Exception {
         if (wp == null) return;
-        if (Boolean.TRUE.equals(mIsDisabled.invoke(wp))) return;
+        boolean disabled = Boolean.TRUE.equals(mIsDisabled.invoke(wp));
+        if (disabled && !includeDisabled) return;
         int x = (Integer) mGetX.invoke(wp);
         int y = (Integer) mGetY.invoke(wp);
         int z = (Integer) mGetZ.invoke(wp);
@@ -439,7 +553,22 @@ public final class XaeroWaypoints {
         int rgb = colorOf((Integer) mGetColor.invoke(wp));
         boolean server = Boolean.TRUE.equals(mIsServerWaypoint.invoke(wp));
         boolean hasY = Boolean.TRUE.equals(mIsYIncluded.invoke(wp));
-        out.add(new Wp(name, initials(wp), x, y, z, rgb, server, hasY));
+        boolean temporary = false;
+        if (mIsTemporary != null) {
+            try {
+                temporary = Boolean.TRUE.equals(mIsTemporary.invoke(wp));
+            } catch (Throwable ignored) {
+            }
+        }
+        String rawName = name;
+        try {
+            Object raw = mGetName.invoke(wp);
+            if (raw instanceof String s) rawName = s;
+        } catch (Throwable ignored) {
+        }
+        String id = (setName == null ? "" : setName) + "|" + System.identityHashCode(wp);
+        out.add(new Wp(id, name, rawName, initials(wp), x, y, z, rgb, server, hasY,
+                setName == null ? "" : setName, disabled, temporary, wp, set, world, manager));
     }
 
     /**
@@ -641,6 +770,135 @@ public final class XaeroWaypoints {
             com.mojang.blaze3d.platform.GlStateManager._activeTexture(org.lwjgl.opengl.GL13.GL_TEXTURE0);
             com.mojang.blaze3d.systems.RenderSystem.setShaderTexture(0, 0);
         } catch (Throwable ignored) {
+        }
+    }
+
+    /** True when the management accessors resolved. Reading/drawing does not depend on this. */
+    public static boolean managementAvailable() {
+        probe();
+        return usable && manageUsable;
+    }
+
+    /** Why the last management call failed: "", "unavailable", "readonly", "permission", "invalid", "io". */
+    public static String lastErrorKey() {
+        return lastError;
+    }
+
+    /** Xaero's own editing gate ({@code ModSettings.waypointsGUI}), read through reflection. */
+    public static boolean editingAllowed() {
+        if (!available() || !manageUsable) return false;
+        probeDialog();
+        if (fHudModInstance == null || mGetSettings == null || mWaypointsGui == null
+                || mGetWaypointsManager == null) return false;
+        try {
+            Object session = currentSession();
+            Object manager = session == null ? null : mGetWaypointsManager.invoke(session);
+            Object mod = fHudModInstance.get(null);
+            if (manager == null || mod == null) return false;
+            Object settings = mGetSettings.invoke(mod);
+            Object allowed = settings == null ? null : mWaypointsGui.invoke(settings, manager);
+            return !Boolean.FALSE.equals(allowed);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private static boolean saveWorld(Object manager, Object world) throws Exception {
+        if (manager == null || world == null || mGetWorldManagerIO == null || mSaveWorld == null) return false;
+        Object io = mGetWorldManagerIO.invoke(manager);
+        if (io == null) return false;
+        mSaveWorld.invoke(io, world);
+        return true;
+    }
+
+    private static int nearestPaletteIndex(int rgb) {
+        int[] table = palette;
+        if (table == null || table.length == 0) return -1;
+        int c = rgb & 0xFFFFFF;
+        int r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, b = c & 0xFF;
+        int best = 0;
+        long bestD = Long.MAX_VALUE;
+        for (int i = 0; i < table.length; i++) {
+            int p = table[i] & 0xFFFFFF;
+            long dr = ((p >> 16) & 0xFF) - r;
+            long dg = ((p >> 8) & 0xFF) - g;
+            long db = (p & 0xFF) - b;
+            long d = dr * dr + dg * dg + db * db;
+            if (d < bestD) {
+                bestD = d;
+                best = i;
+            }
+        }
+        return best;
+    }
+
+    /**
+     * Edits a normal Xaero waypoint through Xaero's own public waypoint objects and persists it
+     * with Xaero's {@code MinimapWorldManagerIO.saveWorld} (never by rewriting Xaero's files).
+     * Respects Xaero's editing gate. On a save failure the old in-memory fields are restored.
+     */
+    public static boolean setWaypoint(Wp wp, String name, int x, int y, int z, int rgb, boolean visible) {
+        if (!available() || !manageUsable) { lastError = "unavailable"; return false; }
+        if (wp == null || !wp.editableFields()) { lastError = "readonly"; return false; }
+        if (!editingAllowed()) { lastError = "permission"; return false; }
+        String clean = BuiltinWaypoints.sanitizeName(name);
+        if (clean.isEmpty() || !BuiltinWaypoints.validCoords(x, y, z)) { lastError = "invalid"; return false; }
+        try {
+            int colorIndex = nearestPaletteIndex(rgb);
+            mSetNameSet.invoke(wp.handle, clean);
+            mSetXSet.invoke(wp.handle, x);
+            mSetYSet.invoke(wp.handle, y);
+            mSetZSet.invoke(wp.handle, z);
+            if (colorIndex >= 0 && mSetColorSet != null) mSetColorSet.invoke(wp.handle, colorIndex);
+            if (mSetDisabledSet != null) mSetDisabledSet.invoke(wp.handle, !visible);
+            // Editing a name/colour must not silently turn "draw on terrain" (hasY=false) into a
+            // fixed-height waypoint: include Y only when it was already included or the user edited it.
+            if (mSetYIncludedSet != null) mSetYIncludedSet.invoke(wp.handle, wp.hasY || y != wp.y);
+            if (!saveWorld(wp.sessionHandle, wp.worldHandle)) throw new IllegalStateException("Xaero world IO unavailable");
+            lastError = "";
+            return true;
+        } catch (Throwable t) {
+            lastError = "io";
+            System.out.println("[voxymap] xaero waypoint edit failed: " + t);
+            try {
+                mSetNameSet.invoke(wp.handle, wp.rawName);
+                mSetXSet.invoke(wp.handle, wp.x);
+                mSetYSet.invoke(wp.handle, wp.y);
+                mSetZSet.invoke(wp.handle, wp.z);
+                int oldColor = nearestPaletteIndex(wp.rgb);
+                if (oldColor >= 0 && mSetColorSet != null) mSetColorSet.invoke(wp.handle, oldColor);
+                if (mSetDisabledSet != null) mSetDisabledSet.invoke(wp.handle, wp.disabled);
+                if (mSetYIncludedSet != null) mSetYIncludedSet.invoke(wp.handle, wp.hasY);
+            } catch (Throwable ignored) {
+            }
+            return false;
+        }
+    }
+
+    /** Deletes a normal Xaero waypoint from its set and persists the world via Xaero's own IO. */
+    public static boolean deleteWaypoint(Wp wp) {
+        if (!available() || !manageUsable) { lastError = "unavailable"; return false; }
+        if (wp == null || !wp.editableFields()) { lastError = "readonly"; return false; }
+        if (!editingAllowed()) { lastError = "permission"; return false; }
+        try {
+            mSetRemove.invoke(wp.setHandle, wp.handle);
+            try {
+                if (!saveWorld(wp.sessionHandle, wp.worldHandle)) {
+                    throw new IllegalStateException("Xaero world IO unavailable");
+                }
+            } catch (Throwable saveFailure) {
+                try {
+                    mSetAdd.invoke(wp.setHandle, wp.handle);
+                } catch (Throwable ignored) {
+                }
+                throw saveFailure;
+            }
+            lastError = "";
+            return true;
+        } catch (Throwable t) {
+            lastError = "io";
+            System.out.println("[voxymap] xaero waypoint delete failed: " + t);
+            return false;
         }
     }
 

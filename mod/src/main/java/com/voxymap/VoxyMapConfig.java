@@ -58,6 +58,8 @@ public final class VoxyMapConfig {
     public static final Value<Boolean> SHOW_RENDER_DISTANCE;
     public static final Value<Boolean> XAERO_WAYPOINTS;
     public static final Value<Boolean> XAERO_WAYPOINT_LABELS;
+    public static final Value<Boolean> VOXY_WAYPOINTS;
+    public static final Value<Boolean> VOXY_WAYPOINT_LABELS;
     public static final Value<Integer> BIOME_LABEL_MIN_AREA;
     public static final Value<Boolean> BIOME_LABEL_BACKGROUND;
 
@@ -198,6 +200,10 @@ public final class VoxyMapConfig {
                 .define("xaeroWaypoints", true), true);
         XAERO_WAYPOINT_LABELS = new Value<>(b.comment("Draw the waypoint names/initials next to the dots")
                 .define("xaeroWaypointLabels", true), true);
+        VOXY_WAYPOINTS = new Value<>(b.comment("Draw Voxy Map's own built-in waypoints on the map (stored in voxymap-waypoints)")
+                .define("voxyWaypoints", true), true);
+        VOXY_WAYPOINT_LABELS = new Value<>(b.comment("Draw the built-in waypoint names/initials next to the dots")
+                .define("voxyWaypointLabels", true), true);
         BIOME_LABEL_MIN_AREA = new Value<>(b.comment("Minimum biome region area (map pixels) needed to show its name")
                 .defineInRange("biomeLabelMinArea", 600, 1, 5000), 600);
         BIOME_LABEL_BACKGROUND = new Value<>(b.comment("Draw a semi-transparent background behind biome labels")

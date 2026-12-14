@@ -867,6 +867,26 @@ public final class MapData {
     }
 
     /**
+     * Key of the built-in waypoint book for the current save+dimension. Reuses Voxy's world id
+     * (the same id that names the per-dimension storage), so overworld/nether/end each keep their
+     * own waypoints. Falls back to the resolved storage directory name, then to the dimension id
+     * when Voxy or its storage is unavailable.
+     */
+    public static String waypointWorldKey() {
+        Minecraft mc = Minecraft.getInstance();
+        Level level = mc.level;
+        if (level == null) return null;
+        String id = VoxyWorldId.of(level);
+        if (id != null && !id.isEmpty()) return id;
+        Path last = INSTANCE.lastStorage;
+        if (last != null && last.getParent() != null && last.getParent().getFileName() != null) {
+            String name = last.getParent().getFileName().toString();
+            if (!name.isEmpty()) return "storage-" + name;
+        }
+        return "dim-" + level.dimension();
+    }
+
+    /**
      * Per-dimension decoding rules.
      *
      * <p>The overworld wants its true surface, so a solid column that reaches a section ceiling is a
@@ -6137,6 +6157,4 @@ public final class MapData {
 
 
 }
-
-
 

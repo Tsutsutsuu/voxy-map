@@ -11,6 +11,7 @@ import com.mojang.blaze3d.textures.AddressMode;
 import com.mojang.blaze3d.textures.FilterMode;
 import com.mojang.blaze3d.textures.GpuSampler;
 import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.gui.screens.Screen;
@@ -30,7 +31,7 @@ import java.util.Map;
  * bottom-left style switcher, bottom-centre cursor coordinates, right-click
  * context menu (copy coords / OP teleport), bottom-right manual refresh.
  */
-public class MapScreen extends Screen {
+public class MapScreen extends Screen implements WaypointUi.Host {
     private static final double ZOOM_MIN = 0.04;
     /** 3D hover picking is a ray march: only run it a few times per second. */
     private long last3dHoverPickMs;
@@ -42,6 +43,11 @@ public class MapScreen extends Screen {
     private static final int STYLE_ROW_Y = 32;
     private static final int SCALE_SLIDER_W = 56;
     private static final int SCALE_KNOB_W = 6;
+    /** Stable hover-animation keys for the palette dropdown (no per-frame string building). */
+    private static final String[] STYLE_HOVER_KEYS = new String[MapStyles.NAMES.length];
+    static {
+        for (int i = 0; i < STYLE_HOVER_KEYS.length; i++) STYLE_HOVER_KEYS[i] = "style:" + MapStyles.NAMES[i];
+    }
 
     // ---- view animation timing: one reference duration and one curve for everything ----
     /**
@@ -77,6 +83,8 @@ public class MapScreen extends Screen {
     /** 3D height-field view toggle. */
     private boolean view3d;
     private Map3D.Camera cam3d;
+    /** Built-in + Xaero waypoint manager/editor, drawn as a modal layer inside this screen. */
+    private final WaypointUi waypointUi = new WaypointUi(this);
     /** dedicated background pool for PNG export */
     private static final java.util.concurrent.ExecutorService ASYNC_3D =
             java.util.concurrent.Executors.newFixedThreadPool(2, r -> {
@@ -353,6 +361,7 @@ public class MapScreen extends Screen {
     @Override
     protected void init() {
         hideHudForMap();
+        ensureWaypointStore();
         // init() also runs when this screen is resumed from the config screen. The 3D camera and
         // the GPU terrain survive that round trip (removed() only restores the process-wide
         // overrides), so only the transition state is reset here.
@@ -418,6 +427,10 @@ public class MapScreen extends Screen {
 
     @Override
     public void tick() {
+        // Keep the built-in waypoint book in sync with the current save+dimension (cheap no-op
+        // while unchanged). Done in tick/init rather than every rendered frame: resolving Voxy's
+        // world id used to run on the render path every frame.
+        ensureWaypointStore();
         // The dialog is only meaningful while the initial delay of a fresh world is still running:
         // once it expires (or the player refreshed from the dialog) the map starts building in the
         // background, so drop the dialog instead of letting it cover the map.
@@ -470,7 +483,7 @@ public class MapScreen extends Screen {
      * predicate used by every "skip the upper layers" check, so a new modal cannot be forgotten.
      */
     private boolean modalOpen() {
-        return lodWarning || startNotice || MapData.INSTANCE.oversizePixels > 0;
+        return lodWarning || startNotice || MapData.INSTANCE.oversizePixels > 0 || waypointUi.isOpen();
     }
 
     @Override
@@ -565,11 +578,13 @@ public class MapScreen extends Screen {
                 }
             }
             drawBiomeLabels3d(g);
+            drawBuiltinWaypoints3d(g);
             drawXaeroWaypoints3d(g);
         } else {
             drawMap(g, data, uiScale);
             drawMapOverlays(g, data, mouseX, mouseY);
             drawTrack2d(g, data);
+            drawBuiltinWaypoints(g, data, uiScale);
             drawXaeroWaypoints(g, data, uiScale);
         }
         // GuiGraphicsExtractor batches text independently of fills, and endBatch() draws the batches in
@@ -611,6 +626,9 @@ public class MapScreen extends Screen {
             drawOversizeWarning(g, mouseX, mouseY);
         } else if (startNotice) {
             drawStartNotice(g, mouseX, mouseY);
+        }
+        if (waypointUi.isOpen()) {
+            waypointUi.render(g, font, width, height, mouseX, mouseY);
         }
         g.pose().popMatrix();
     }
@@ -709,11 +727,20 @@ public class MapScreen extends Screen {
         g.pose().popMatrix();
     }
 
-    private void drawWaypointDot(GuiGraphicsExtractor g, double x, double y, int rgb) {
+    /**
+     * Waypoint dot. Xaero's dots get a thin amber outer ring so they stay distinguishable from
+     * Voxy Map's built-in waypoints on the map itself; both share the same dark halo + colour core.
+     */
+    private void drawWaypointDot(GuiGraphicsExtractor g, double x, double y, int rgb, boolean xaero) {
         // Fractional position, exactly like the biome labels: round()ing to a whole GUI pixel made
         // the dot step 1 gui-pixel (4 device pixels at s=4) at a time, so panning looked jumpy.
         g.pose().pushMatrix();
         g.pose().translate((float) (x - 2.0), (float) (y - 2.0));
+        if (xaero) {
+            // 1 px amber frame around the 5x5 silhouette (7x7 total): the same "Xaero" colour used
+            // by the source badge in the manager.
+            g.fill(-1, -1, 6, 6, 0xFFE0A040);
+        }
         // fill() end coordinates are exclusive: [0,5) is 5 px, [1,4) is the centred 3 px core
         g.fill(0, 0, 5, 5, 0x90000000);
         g.fill(1, 1, 4, 4, 0xFF000000 | rgb);
@@ -724,10 +751,10 @@ public class MapScreen extends Screen {
      * Three states keyed on the same "device pixels per map pixel" measure the biome labels use:
      * {@code null} = dot only, then initials, then the full name.
      */
-    private static String waypointLabel(XaeroWaypoints.Wp wp, double zoomEq) {
+    private static String waypointLabel(String name, String initials, double zoomEq) {
         if (zoomEq < WAYPOINT_TEXT_ZOOM) return null;
-        String text = zoomEq >= WAYPOINT_FULL_NAME_ZOOM ? wp.name : wp.initials;
-        if (text == null || text.isEmpty()) text = wp.name;
+        String text = zoomEq >= WAYPOINT_FULL_NAME_ZOOM ? name : initials;
+        if (text == null || text.isEmpty()) text = name;
         return text == null || text.isEmpty() ? null : text;
     }
 
@@ -755,11 +782,39 @@ public class MapScreen extends Screen {
             double sx = width / 2.0 + (wp.x / (double) pb - cx) * mapZoomGui();
             double sy = height / 2.0 + (wp.z / (double) pb - cz) * mapZoomGui();
             if (sx < -160 || sx > width + 160 || sy < -12 || sy > height + 12) continue;
-            drawWaypointDot(g, sx, sy, wp.rgb);
+            drawWaypointDot(g, sx, sy, wp.rgb, true);
             if (!textOk) continue;
-            String text = waypointLabel(wp, labelZoom);
+            String text = waypointLabel(wp.name, wp.initials, labelZoom);
             if (text == null) continue;
             drawWaypointText(g, text, sx, sy, 0xFF000000 | wp.rgb, labelTextScale(true), false);
+        }
+    }
+
+    /**
+     * Layer 2b (built-in): Voxy Map's own waypoints, independent of Xaero. Same projection,
+     * dot and three-state label rules as the Xaero layer so both look like one family; the amber
+     * ring is reserved for Xaero entries.
+     */
+    private void drawBuiltinWaypoints(GuiGraphicsExtractor g, MapData data, double uiScale) {
+        if (!VoxyMapConfig.VOXY_WAYPOINTS.get()) return;
+        List<BuiltinWaypoints.Entry> waypoints = BuiltinWaypoints.all();
+        if (waypoints.isEmpty()) return;
+        int pb = Math.max(1, data.getPixelBlocks());
+        double cx = centerPx();
+        double cz = centerPz();
+        boolean textOk = VoxyMapConfig.VOXY_WAYPOINT_LABELS.get()
+                && contextMenuT <= 0.02f && styleMenuT <= 0.02f && !debugPanel && !modalOpen();
+        double labelZoom = mapZoomDevice();
+        for (BuiltinWaypoints.Entry wp : waypoints) {
+            if (!wp.visible) continue;
+            double sx = width / 2.0 + (wp.x / (double) pb - cx) * mapZoomGui();
+            double sy = height / 2.0 + (wp.z / (double) pb - cz) * mapZoomGui();
+            if (sx < -160 || sx > width + 160 || sy < -12 || sy > height + 12) continue;
+            drawWaypointDot(g, sx, sy, wp.color, false);
+            if (!textOk) continue;
+            String text = waypointLabel(wp.name, wp.initials(), labelZoom);
+            if (text == null) continue;
+            drawWaypointText(g, text, sx, sy, 0xFF000000 | wp.color, labelTextScale(true), false);
         }
     }
 
@@ -777,7 +832,7 @@ public class MapScreen extends Screen {
         double eyeZ = cam3d.eyeZ();
         double range = XAERO_WAYPOINT_3D_RANGE;
         org.joml.Matrix4f vp = cam3d.viewProjection((float) width / Math.max(1f, (float) height), fov3d);
-        boolean labels = VoxyMapConfig.XAERO_WAYPOINT_LABELS.get();
+        boolean labels = VoxyMapConfig.XAERO_WAYPOINT_LABELS.get() && !modalOpen();
         // Same measure the biome labels gate on, so dot / initials / full name switch at the same
         // zoom in both views.
         double zoomEq = zoomEq3d();
@@ -792,11 +847,42 @@ public class MapScreen extends Screen {
             double sy = p.y;
             if (sx < -96 || sx > width + 96 || sy < -40 || sy > height + 40) continue;
             if (isOccluded3d(eyeX, eyeY, eyeZ, wp.x, wy, wp.z)) continue;
-            drawWaypointDot(g, sx, sy, wp.rgb);
+            drawWaypointDot(g, sx, sy, wp.rgb, true);
             if (!labels) continue;
-            String text = waypointLabel(wp, zoomEq);
+            String text = waypointLabel(wp.name, wp.initials, zoomEq);
             if (text == null) continue;
             drawWaypointText(g, text, sx, sy, 0xFF000000 | wp.rgb, labelTextScale(false), true);
+        }
+    }
+
+    private void drawBuiltinWaypoints3d(GuiGraphicsExtractor g) {
+        if (!VoxyMapConfig.VOXY_WAYPOINTS.get() || cam3d == null) return;
+        List<BuiltinWaypoints.Entry> waypoints = BuiltinWaypoints.all();
+        if (waypoints.isEmpty()) return;
+        double eyeX = cam3d.eyeX();
+        double eyeY = cam3d.eyeY();
+        double eyeZ = cam3d.eyeZ();
+        double range = XAERO_WAYPOINT_3D_RANGE;
+        org.joml.Matrix4f vp = cam3d.viewProjection((float) width / Math.max(1f, (float) height), fov3d);
+        boolean labels = VoxyMapConfig.VOXY_WAYPOINT_LABELS.get() && !modalOpen();
+        double zoomEq = zoomEq3d();
+        for (BuiltinWaypoints.Entry wp : waypoints) {
+            if (!wp.visible) continue;
+            double dxh = wp.x - eyeX;
+            double dzh = wp.z - eyeZ;
+            if (dxh * dxh + dzh * dzh > range * range) continue;
+            double wy = wp.y * meshScale();
+            org.joml.Vector3f p = cam3d.worldToScreen(wp.x, wy, wp.z, vp, width, height);
+            if (p == null) continue;
+            double sx = p.x;
+            double sy = p.y;
+            if (sx < -96 || sx > width + 96 || sy < -40 || sy > height + 40) continue;
+            if (isOccluded3d(eyeX, eyeY, eyeZ, wp.x, wy, wp.z)) continue;
+            drawWaypointDot(g, sx, sy, wp.color, false);
+            if (!labels) continue;
+            String text = waypointLabel(wp.name, wp.initials(), zoomEq);
+            if (text == null) continue;
+            drawWaypointText(g, text, sx, sy, 0xFF000000 | wp.color, labelTextScale(false), true);
         }
     }
 
@@ -1519,8 +1605,13 @@ public class MapScreen extends Screen {
         return XaeroWaypoints.installed();
     }
 
-    private int contextMenuExportRow() {
+    /** Row indices of the right-click menu, derived from the two optional rows (teleport/Xaero). */
+    private int contextMenuAddWaypointRow() {
         return VoxyMapConfig.TELEPORT_ENABLED.get() ? 2 : 1;
+    }
+
+    private int contextMenuExportRow() {
+        return contextMenuAddWaypointRow() + 1;
     }
 
     private int contextMenuXaeroRow() {
@@ -1528,13 +1619,14 @@ public class MapScreen extends Screen {
     }
 
     private int contextMenuRows() {
-        return (VoxyMapConfig.TELEPORT_ENABLED.get() ? 3 : 2) + (xaeroMenuRow() ? 1 : 0);
+        return contextMenuExportRow() + 1 + (xaeroMenuRow() ? 1 : 0);
     }
 
     private int contextMenuWidth() {
         int w = Math.max(font.width(Component.translatable("voxymap.ui.copy")),
                 Math.max(font.width(Component.translatable("voxymap.ui.teleport")),
                         font.width(Component.translatable("voxymap.ui.export"))));
+        w = Math.max(w, font.width(Component.translatable("voxymap.ui.addWaypoint")));
         if (xaeroMenuRow()) {
             w = Math.max(w, font.width(Component.translatable("voxymap.ui.xaeroAdd")));
         }
@@ -1994,7 +2086,7 @@ public class MapScreen extends Screen {
                 int ry = menuY + 2 + k * rowH;
                 boolean rowHover = rowT > 0.6f && mouseX >= menuX && mouseX <= menuX + menuW
                         && mouseY >= ry && mouseY <= ry + rowH;
-                float rowHov = hoverAmount("style:" + st, rowHover);
+                float rowHov = hoverAmount(STYLE_HOVER_KEYS[k], rowHover);
                 if (selected) {
                     g.fill(menuX, ry, menuX + menuW, ry + rowH, withAlpha(COL_SELECTED, rowT));
                 } else if (rowHov > 0.01f) {
@@ -2032,6 +2124,13 @@ public class MapScreen extends Screen {
         int trY = by - 72;
         drawToggle(g, "track", bx, trY, trw, trText, TrackOverlay.enabled(),
                 mouseX >= bx && mouseX <= bx + trw && mouseY >= trY && mouseY <= trY + 20, !busy);
+        // Waypoints: opens the built-in + Xaero manager (not a toggle; no new key binding).
+        Component wpText = Component.translatable("voxymap.ui.waypoints");
+        int wpw = font.width(wpText) + 12;
+        int wpY = trY - 24;
+        drawButton(g, bx, wpY, wpw, wpText,
+                hoverAmount("waypoints", mouseX >= bx && mouseX <= bx + wpw && mouseY >= wpY && mouseY <= wpY + 20),
+                true);
 
         // refresh button bottom-right
         boolean refreshing = data.isLoading();
@@ -2531,6 +2630,7 @@ public class MapScreen extends Screen {
         boolean xaero = xaeroMenuRow();
         Component copy = Component.translatable("voxymap.ui.copy");
         Component tp = Component.translatable("voxymap.ui.teleport");
+        Component addWp = Component.translatable("voxymap.ui.addWaypoint");
         Component exp = Component.translatable("voxymap.ui.export");
         Component xa = Component.translatable("voxymap.ui.xaeroAdd");
         int rowH = 20;
@@ -2543,15 +2643,16 @@ public class MapScreen extends Screen {
         // panel fades in with its rows
         g.fill(x, y, x + w, y + h, withAlpha(COL_PANEL, Math.min(1f, t * 1.35f)));
         g.fill(x, y, x + w, y + 1, withAlpha(COL_BORDER, Math.min(1f, t * 1.35f)));
-        drawMenuRow(g, x, y + 2, w, rowH, copy, mouseX, mouseY, rowAlpha(t, 0));
+        int row = 0;
+        drawMenuRow(g, x, y + 2 + rowH * row++, w, rowH, copy, "ctx:copy", mouseX, mouseY, rowAlpha(t, 0));
         if (teleport) {
-            drawMenuRow(g, x, y + 2 + rowH, w, rowH, tp, mouseX, mouseY, rowAlpha(t, 1));
+            drawMenuRow(g, x, y + 2 + rowH * row++, w, rowH, tp, "ctx:teleport", mouseX, mouseY, rowAlpha(t, 1));
         }
-        drawMenuRow(g, x, y + 2 + rowH * (teleport ? 2 : 1), w, rowH, exp, mouseX, mouseY,
-                rowAlpha(t, teleport ? 2 : 1));
+        drawMenuRow(g, x, y + 2 + rowH * row++, w, rowH, addWp, "ctx:addWaypoint", mouseX, mouseY, rowAlpha(t, row - 1));
+        drawMenuRow(g, x, y + 2 + rowH * row++, w, rowH, exp, "ctx:export", mouseX, mouseY, rowAlpha(t, row - 1));
         if (xaero) {
-            drawMenuRow(g, x, y + 2 + rowH * contextMenuXaeroRow(), w, rowH, xa, mouseX, mouseY,
-                    rowAlpha(t, contextMenuXaeroRow()));
+            drawMenuRow(g, x, y + 2 + rowH * contextMenuXaeroRow(), w, rowH, xa, "ctx:xaero", mouseX, mouseY,
+                    rowAlpha(t, row));
         }
     }
 
@@ -2561,9 +2662,10 @@ public class MapScreen extends Screen {
         return Math.min(1f, Math.max(0f, t * 1.6f - index * 0.12f));
     }
 
-    private void drawMenuRow(GuiGraphicsExtractor g, int x, int y, int w, int rowH, Component label, int mouseX, int mouseY, float alpha) {
+    private void drawMenuRow(GuiGraphicsExtractor g, int x, int y, int w, int rowH, Component label,
+                             String hoverKey, int mouseX, int mouseY, float alpha) {
         boolean hovered = alpha > 0.5f && mouseX >= x && mouseX <= x + w && mouseY >= y && mouseY <= y + rowH;
-        float hov = hoverAmount("ctx:" + label.getString(), hovered);
+        float hov = hoverAmount(hoverKey, hovered);
         if (hov > 0.01f) {
             g.fill(x, y, x + w, y + rowH, withAlpha(COL_ROW_HOVER, alpha * hov));
         }
@@ -2670,6 +2772,10 @@ public class MapScreen extends Screen {
     @Override
     public boolean keyPressed(KeyEvent e) {
         int keyCode = e.key();
+        if (waypointUi.isOpen()) {
+            waypointUi.keyPressed(keyCode);
+            return true;
+        }
         if (startNotice && keyCode == GLFW.GLFW_KEY_ESCAPE) {
             dismissStartNotice(false);
             return true;
@@ -2697,6 +2803,15 @@ public class MapScreen extends Screen {
     }
 
     @Override
+    public boolean charTyped(CharacterEvent e) {
+        if (waypointUi.isOpen()) {
+            waypointUi.charTyped(e.codepointAsString());
+            return true;
+        }
+        return super.charTyped(e);
+    }
+
+    @Override
     public boolean mouseClicked(MouseButtonEvent e, boolean doubleClick) {
         if (closing) return true;
         double mx = e.x();
@@ -2704,6 +2819,10 @@ public class MapScreen extends Screen {
         int button = e.button();
         MapData data = MapData.INSTANCE;
         if (!data.isMapDimension()) return true;
+        if (waypointUi.isOpen()) {
+            waypointUi.mouseClicked(mx, my, button);
+            return true;
+        }
         if (MapData.INSTANCE.oversizePixels > 0) {
             OversizeBox box = oversizeBox();
             boolean hasSafe = data.oversizeSafePixelBlocks > 0;
@@ -2770,6 +2889,12 @@ public class MapScreen extends Screen {
             if (VoxyMapConfig.TELEPORT_ENABLED.get() && inMenu((int) mx, (int) my, 1)) {
                 teleport();
                 menuOpen = false;
+                return true;
+            }
+            if (inMenu((int) mx, (int) my, contextMenuAddWaypointRow())) {
+                menuOpen = false;
+                ensureWaypointStore();
+                waypointUi.openAdd(menuWorldX, menuWorldY, menuWorldZ);
                 return true;
             }
             int exportRow = contextMenuExportRow();
@@ -2872,6 +2997,14 @@ public class MapScreen extends Screen {
                     ? "voxymap.ui.trackStarted" : "voxymap.ui.trackCleared"));
             return true;
         }
+        Component wpText = Component.translatable("voxymap.ui.waypoints");
+        int wpw = font.width(wpText) + 12;
+        int wpY = trY - 24;
+        if (button == 0 && mx >= bx && mx <= bx + wpw && my >= wpY && my <= wpY + 20) {
+            ensureWaypointStore();
+            waypointUi.openManager();
+            return true;
+        }
         Component refresh = data.isLoading()
                 ? Component.translatable("voxymap.ui.refreshing")
                 : Component.translatable("voxymap.ui.refresh");
@@ -2945,6 +3078,51 @@ public class MapScreen extends Screen {
         return super.mouseClicked(e, doubleClick);
     }
 
+    @Override
+    public void waypointNotify(Component message) {
+        showNotification(message);
+    }
+
+    @Override
+    public void waypointCopy(String text) {
+        Minecraft.getInstance().keyboardHandler.setClipboard(text);
+    }
+
+    @Override
+    public void waypointTeleport(int x, int y, int z) {
+        var conn = Minecraft.getInstance().getConnection();
+        if (conn != null) conn.sendCommand("tp " + x + " " + y + " " + z);
+        onClose();
+    }
+
+    @Override
+    public void waypointInvalidateCache() {
+        xaeroWpCache = null;
+        xaeroWpCacheAtMs = 0L;
+    }
+
+    @Override
+    public boolean waypointOpenXaeroAddHere() {
+        int[] pos = waypointPlayerPos();
+        return pos != null && XaeroWaypoints.openAddDialog(this, pos[0], pos[1], pos[2]);
+    }
+
+    @Override
+    public int[] waypointPlayerPos() {
+        var p = Minecraft.getInstance().player;
+        if (p == null) return null;
+        return new int[]{(int) Math.floor(p.getX()), (int) Math.floor(p.getY()), (int) Math.floor(p.getZ())};
+    }
+
+    /** Loads/switches the built-in waypoint book for the current save+dimension when needed. */
+    private void ensureWaypointStore() {
+        Minecraft mc = Minecraft.getInstance();
+        String before = BuiltinWaypoints.activeKey();
+        BuiltinWaypoints.activate(mc.gameDirectory.toPath(), MapData.waypointWorldKey());
+        String after = BuiltinWaypoints.activeKey();
+        if (!java.util.Objects.equals(before, after)) waypointUi.onWorldKeyChanged();
+    }
+
     private void copyCoords() {
         String text = menuWorldX + " " + menuWorldY + " " + menuWorldZ;
         Minecraft.getInstance().keyboardHandler.setClipboard(text);
@@ -2976,6 +3154,7 @@ public class MapScreen extends Screen {
     @Override
     public boolean mouseDragged(MouseButtonEvent e, double dx, double dy) {
         if (startNotice) return true;
+        if (waypointUi.isOpen()) return true;
         double mx = e.x();
         double my = e.y();
         if (pending3dOrbit && !view3d) {
@@ -3039,6 +3218,7 @@ public class MapScreen extends Screen {
 
     @Override
     public boolean mouseReleased(MouseButtonEvent e) {
+        if (waypointUi.isOpen()) return true;
         // a middle-click that never turned into a drag must not leave the "switch to 3D" pending:
         // otherwise the next left-drag jumped into the 3D view out of nowhere
         if (e.button() == 2) pending3dOrbit = false;
@@ -3095,6 +3275,7 @@ public class MapScreen extends Screen {
     @Override
     public boolean mouseScrolled(double mx, double my, double scrollX, double scrollY) {
         if (!MapData.INSTANCE.isMapDimension()) return true;
+        if (waypointUi.isOpen()) return waypointUi.mouseScrolled(mx, my, scrollY);
         if (startNotice) return true;
         if (scrollY == 0) return false;
         if (view3d && cam3d != null) {

@@ -1,7 +1,7 @@
 # Voxy Map — 技术说明 / Technical Reference
 
-> 面向想了解实现细节、调参或二次开发的人。精简的安装/使用说明见 [README_NEW.md](README_NEW.md)。
-> For install/usage see [README_NEW.md](README_NEW.md); this document covers how it works and how to tune it.
+> 面向想了解实现细节、调参或二次开发的人。精简的安装/使用说明见 [README.md](README.md)。
+> For install/usage see [README.md](README.md); this document covers how it works and how to tune it.
 
 [简体中文](#简体中文) | [English](#english)
 
@@ -89,10 +89,14 @@ Voxy 的 RocksDB LOD 存储
 
 ## 7. 配置与每世界状态
 
-- 73 个配置项（配置屏显示的全集），6 个标签页：常规 / 地图绘制 / 数据与刷新 / 3D 视图 / 性能 / 调试，页内再分小节；每项有说明文字，支持开关、下拉、滑块（可拖动或输入数值）。`drawContours` 保留为"新世界的默认等高线开关"，不再出现在配置屏（改由左下角按钮按世界切换）。
+- 75 个配置项（配置屏显示的全集，0.6.5 起；0.6.4 为 73），6 个标签页：常规 / 地图绘制 / 数据与刷新 / 3D 视图 / 性能 / 调试，页内再分小节；每项有说明文字，支持开关、下拉、滑块（可拖动或输入数值）。`drawContours` 保留为"新世界的默认等高线开关"，不再出现在配置屏（改由左下角按钮按世界切换）。
 - 草稿模式：`取消` 丢弃、`应用` 保存不关闭、`完成` 保存并关闭、`重置` 恢复出厂默认。
 - 存储：Fabric 为 `config/voxymap-client.json`（平铺 key）；NeoForge 为 `config/voxymap-client.toml`（`ModConfigSpec`，分组 `ui/map/data/view3d/perf/debug`，另有一个对界面隐藏的 `legacy` 组保存旧键）。
 - 配置只决定**新世界**默认值；每个世界**每个维度**的样式、叠加层（群系边界 / 视距框 / 等高线）、地图比例、缩放（以及 3D 相机）存在该维度缓存目录的 `state.properties` 里，切维度会重新加载一份。
+- **路径点（0.6.5，本地开发版，尚未发布）**：Voxy Map 自带路径点独立保存在 `<gameDir>/voxymap-waypoints/<worldId>/waypoints.json`（每个存档每个维度一份，`version=1`，最多 500 条、名称最多 48 个码点；临时文件 + 原子替换写入并保留 `.bak`；无法读取或来自更新 schema 的文件不会被覆盖）。`worldId` 与 Voxy 每维度存储目录同名，路径点目录**不在 `voxymap-cache/` 下**，缓存回收不会删除它们。
+- **入口与界面**：没有新增快捷键。地图左下角「路径点」按钮打开管理器；右键菜单「添加路径点…」用点击位置预填编辑器（2D 取地表高度，3D 取射线拾取高度）；管理器「在此新增」用玩家位置。编辑器支持名称、X/Y/Z、12 色板、是否显示、保存/取消、Esc/Tab/Enter/Backspace；列表支持滚轮、方向键、PageUp/PageDown/Home/End、Enter 编辑、Delete 删除（二次确认）。仅当用户选择新色板时才改色，单纯改名/坐标/可见性不会重映射 Xaero 颜色；未改 Y 时不会把 Xaero 的"贴地（hasY=false）"悄悄改为固定高度。
+- **统一管理 Xaero 路径点**：内置与 Xaero 路径点同列：内置在前（蓝色 `内置/VOXY` 徽标），Xaero 在后（琥珀色 `XAERO` 徽标并显示所属集合；地图上 Xaero 标记额外带 1px 琥珀外圈）。Xaero 列表包含被禁用的条目（标 `hidden`）。编辑/删除/显示开关通过 Xaero 自己的 `Waypoint`/`WaypointSet` 对象并调用 `MinimapWorldManagerIO.saveWorld` 落盘，尊重 Xaero 的 `waypointsGUI` 编辑权限；服务器/临时路径点只读；保存失败时回滚内存字段。原右键「在 Xaero 中添加」保留，管理器也提供「在 Xaero 中添加…」（打开 Xaero 原生对话框）。
+- **独立显示配置**：新增 `voxyWaypoints`、`voxyWaypointLabels`（默认均开，只管内置路径点）；Xaero 仍由 `xaeroWaypoints` / `xaeroWaypointLabels` 控制。0.6.5 不改任何缓存版本，`configVersion` 不变、不重置旧配置；9 个语言文件各 264 → 310 键，两棵资源树逐字节一致。
 - 路径轨迹（左下角「轨迹」按钮）是会话内工具、不落盘，并且**按维度各存一份**（0.6.3）：主世界/下界/末地的坐标互不相干，共用一条会在地图上拉出一道横跨地图的连线；切维度时 3D 轨迹几何按版本号重建。
 - 版本号标记：Fabric 存在 JSON 的 `configVersion`，NeoForge 存在 TOML 的 `[meta] configVersion`，语义与下面的规则一致。
 - **配置版本号规则**：`configVersion` 只在**需要重置所有用户配置**时递增（例如默认值整体改变、旧配置会与新逻辑冲突）。普通的默认值微调、新增配置项、说明文字和分组调整都不要递增；缺少新配置项时按默认值加载即可。递增会让所有用户已保存的配置被默认值覆盖一次，属于破坏性操作。
@@ -104,7 +108,7 @@ Voxy 的 RocksDB LOD 存储
 | 页/组 | 关键项 | 说明 |
 | --- | --- | --- |
 | 常规 / `ui` | `showCoordinates`、`showHint`、`teleportEnabled`、`defaultZoom`、`rememberZoom`、`arrowStyle` | 交互与界面 |
-| 地图绘制 / `map` | `defaultStyle`、`biomeColors`、`adaptiveColorRamp`、`landMaxRamp`、`drawHillshade`、`lightStrength`、`lightAmbient`、`waterBlur*`、`drawWaterDepth`、`autoSeaLevel`、`seaLevelOverride`、`contourDensity`、`minContourArea`、`denoise`、`fillHoles`、`ignorePlantHeight`（仅默认值）、`drawContours`（仅默认值） | 配色、光照与地形处理 |
+| 地图绘制 / `map` | `defaultStyle`、`biomeColors`、`adaptiveColorRamp`、`landMaxRamp`、`drawHillshade`、`lightStrength`、`lightAmbient`、`waterBlur*`、`drawWaterDepth`、`autoSeaLevel`、`seaLevelOverride`、`contourDensity`、`minContourArea`、`denoise`、`fillHoles`、`ignorePlantHeight`（仅默认值）、`drawContours`（仅默认值）、`voxyWaypoints`、`voxyWaypointLabels`、`xaeroWaypoints`、`xaeroWaypointLabels` | 配色、光照、地形处理与路径点显示 |
 | 数据与刷新 / `data` | `liveTiles`、`mapScale`、`maxLodLevel`、`cacheKeepCount`、`diskCacheMaxMb` | 数据源、比例与缓存 |
 | 3D 视图 / `view3d` | `fov3d`、`verticalScale3d`、`rotateSens3d`、`panSens3d`、`zoomSens3d`、`remember3dView`、`advanced3dRender`、`advanced3dAo`、`fogDistance3d`、`autoHideContours3d`、`gpuTerrain*`、`gpuTerrainVoxel`、`minDistance3d`、`maxDistance3d`、`playerMarker*`、`biomeLabel3dRange`、`keep3dTilesIn2d` | 相机、高级 3D 外观、网格精度、标记与标签 |
 | 性能 / `perf` | `tileResidentCap`、`gpuTextureBudgetMb`（2D）、`gpu3dTextureBudgetMb`（3D）、`gpu3dBuildThreads`、`gpu3dBatchBuild`、`skipWorldRender`、`releaseTexturesOnClose` | 内存/显存/线程 |
@@ -237,10 +241,13 @@ Voxy's RocksDB LOD storage
 
 ## 7. Config and per-world state
 
-- 73 options across six tabs: General / Map / Map data / 3D View / Perf / Debug, split into sections inside each tab, each with a description; toggles, dropdowns and sliders (drag or type a value). `drawContours` remains only as the "default contour toggle for new worlds" and is no longer listed on the config screen (the bottom-left button switches it per world).
+- 75 options across six tabs since 0.6.5 (73 in 0.6.4): General / Map / Map data / 3D View / Perf / Debug, split into sections inside each tab, each with a description; toggles, dropdowns and sliders (drag or type a value). `drawContours` remains only as the "default contour toggle for new worlds" and is no longer listed on the config screen (the bottom-left button switches it per world).
 - Draft mode: `Cancel` discards, `Apply` saves without closing, `Done` saves and closes, `Reset` restores factory defaults.
 - Storage: Fabric writes `config/voxymap-client.json` (flat keys); NeoForge writes `config/voxymap-client.toml` via `ModConfigSpec` (groups `ui/map/data/view3d/perf/debug`, plus a hidden `legacy` group holding retired keys).
 - The config only sets defaults for **new worlds**; each world's **each dimension's** style, overlays (biome borders / render-distance box / contours), map scale, zoom (and 3D camera) live in that dimension's `state.properties`, which is reloaded on a dimension change.
+- **Waypoints (0.6.5, local development build, not released yet)**: Voxy Map's own waypoints live in `<gameDir>/voxymap-waypoints/<worldId>/waypoints.json` (one file per save+dimension, `version=1`, up to 500 entries, names up to 48 code points; written through a temp file + atomic replace with a `.bak` copy; unreadable files or newer schemas are never overwritten). `worldId` matches Voxy's per-dimension storage directory name, and the directory is **outside `voxymap-cache/`** so cache pruning never removes user waypoints.
+- **Entries and manager**: no new key binding. The bottom-left **Waypoints** button on the map opens the manager; right-click **Add waypoint…** pre-fills the editor with the clicked position (2D surface height / 3D picked height); **Add here** in the manager uses the player's position. The list is a unified view: built-in rows first with a blue built-in badge, then Xaero rows with an amber `XAERO` badge plus their set name (Xaero markers also get a 1 px amber ring on the map). Disabled Xaero waypoints are listed as hidden. Editing/deleting/toggling a Xaero row goes through Xaero's own `Waypoint`/`WaypointSet` objects and `MinimapWorldManagerIO.saveWorld`, respects Xaero's `waypointsGUI` editing gate, refuses server/temporary waypoints, and rolls back the in-memory fields if saving fails. The original right-click **Add in Xaero** stays, and the manager also has **Add in Xaero…** (Xaero's native dialog). Editing a Xaero entry preserves its colour and its `hasY=false` terrain behaviour unless the user actually changes those fields.
+- **Display options**: new `voxyWaypoints` and `voxyWaypointLabels` (both on by default) control only the built-in layer; Xaero keeps `xaeroWaypoints` / `xaeroWaypointLabels`. 0.6.5 changes no cache version and does not bump `configVersion`; language files grow from 264 to 310 keys in all nine languages, identical in both resource trees.
 - The path trail (bottom-left *track* button) is a session-only tool and never written to disk. Since 0.6.3 it keeps **one track per dimension**: overworld/nether/end coordinates are unrelated, so a single shared path would draw a line across the whole map after a portal trip. The 3D geometry is rebuilt from the new track when the dimension changes.
 - Version marker: `configVersion` in the Fabric JSON and in the NeoForge TOML's `[meta]` group, with the rule below.
 - **Config version rule**: bump `configVersion` only when **every user's config must be reset** (for example a wholesale default change or an old config that conflicts with new logic). Do not bump it for ordinary default tweaks, new options, description edits or section reordering; load missing options with their defaults instead. A bump overwrites every user's saved settings with defaults once and is a destructive operation.
@@ -252,7 +259,7 @@ Voxy's RocksDB LOD storage
 | Page / group | Key options | Notes |
 | --- | --- | --- |
 | General / `ui` | `showCoordinates`, `showHint`, `teleportEnabled`, `defaultZoom`, `rememberZoom`, `arrowStyle` | interaction and UI |
-| Map / `map` | `defaultStyle`, `biomeColors`, `adaptiveColorRamp`, `landMaxRamp`, `drawHillshade`, `lightStrength`, `lightAmbient`, `waterBlur*`, `drawWaterDepth`, `autoSeaLevel`, `seaLevelOverride`, `contourDensity`, `minContourArea`, `denoise`, `fillHoles`, `ignorePlantHeight` (default only), `drawContours` (default only) | palette, lighting and terrain processing |
+| Map / `map` | `defaultStyle`, `biomeColors`, `adaptiveColorRamp`, `landMaxRamp`, `drawHillshade`, `lightStrength`, `lightAmbient`, `waterBlur*`, `drawWaterDepth`, `autoSeaLevel`, `seaLevelOverride`, `contourDensity`, `minContourArea`, `denoise`, `fillHoles`, `ignorePlantHeight` (default only), `drawContours` (default only), `voxyWaypoints`, `voxyWaypointLabels`, `xaeroWaypoints`, `xaeroWaypointLabels` | palette, lighting, terrain processing and waypoint visibility |
 | Data / `data` | `liveTiles`, `mapScale`, `maxLodLevel`, `cacheKeepCount`, `diskCacheMaxMb` | data source, scale and caches |
 | 3D View / `view3d` | `fov3d`, `verticalScale3d`, `rotateSens3d`, `panSens3d`, `zoomSens3d`, `remember3dView`, `advanced3dRender`, `advanced3dAo`, `fogDistance3d`, `autoHideContours3d`, `gpuTerrain*`, `gpuTerrainVoxel`, `minDistance3d`, `maxDistance3d`, `playerMarker*`, `biomeLabel3dRange`, `keep3dTilesIn2d` | camera, advanced 3D look, mesh precision, marker and labels |
 | Perf / `perf` | `tileResidentCap`, `gpuTextureBudgetMb` (2D), `gpu3dTextureBudgetMb` (3D), `gpu3dBuildThreads`, `gpu3dBatchBuild`, `skipWorldRender`, `releaseTexturesOnClose` | memory / VRAM / threads |
@@ -296,11 +303,10 @@ cd mod
 
 - Only the Overworld, the Nether and the End are mapped; modded dimensions are not (a hint is shown instead).
 - Biomes are resolved by registry path, so identically named biomes from different mods may collide (unlikely).
-- Fabric 26.1.2 has a rare, not-yet-reproducible NVIDIA driver crash when closing the map with `skipWorldRender` enabled; 26.2 is not affected.
+- Fabric 26.1.2's rare NVIDIA driver crash when closing the map with `skipWorldRender` enabled is fixed by the keepalive (one world frame per second while the map is open, enabled on both Fabric versions and on NeoForge), see pitfalls §22.1.
 - Fabric **26.1.2 gained the procedural sky and horizontal fog on 2026-11-29** (earlier builds did not have them; the old note is corrected): only the call shapes differ (`BLOCK_SNIPPET` pipeline, `CommandEncoder.mapBuffer`, reversed `pass.draw(firstVertex, vertexCount)`), see the pitfalls document §32.3; the `:26.1-fabric` in-game self-test with a tilted 3D screenshot passes.
 - 3D far-depth precision: Fabric uses a private D32F attachment; NeoForge 1.21.1 uses the main target's 24-bit fixed-point depth. If far terrain ever z-fights, raise the near plane or move the pass to a private D32F target.
 - Black map edges mean Voxy has no data there yet (most common without SeedGen) — not a rendering error. If the data changed but the map looks old, press **Refresh**.
-
 
 
 
