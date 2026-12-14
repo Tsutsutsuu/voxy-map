@@ -310,5 +310,7 @@
   "voxymap.waypoints.deleted": "ウェイポイントを削除しました",
   "voxymap.waypoints.copied": "ウェイポイントの座標をコピーしました",
   "voxymap.config.voxyWaypointsInWorld": "ワールドに組み込みウェイポイントを表示",
-  "voxymap.config.desc.voxyWaypointsInWorld": "Xaero のワールドウェイポイント描画で組み込みウェイポイントを表示します。Xaero's Minimap が必要です（読み取り専用）。非表示のポイントは表示されません。"
+  "voxymap.config.desc.voxyWaypointsInWorld": "Xaero のワールドウェイポイント描画で組み込みウェイポイントを表示します。Xaero's Minimap が必要です（読み取り専用）。非表示のポイントは表示されません。",
+  "voxymap.waypoints.builtinOn": "組込: 表示",
+  "voxymap.waypoints.builtinOff": "組込: 非表示"
 }

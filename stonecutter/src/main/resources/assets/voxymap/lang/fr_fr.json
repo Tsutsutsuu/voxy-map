@@ -310,5 +310,7 @@
   "voxymap.waypoints.deleted": "Point de repère supprimé",
   "voxymap.waypoints.copied": "Coordonnées du point copiées",
   "voxymap.config.voxyWaypointsInWorld": "Afficher les points de repère intégrés dans le monde",
-  "voxymap.config.desc.voxyWaypointsInWorld": "Affiche les points de repère intégrés dans le monde via le rendu de Xaero. Nécessite Xaero's Minimap ; lecture seule. Les points masqués restent masqués."
+  "voxymap.config.desc.voxyWaypointsInWorld": "Affiche les points de repère intégrés dans le monde via le rendu de Xaero. Nécessite Xaero's Minimap ; lecture seule. Les points masqués restent masqués.",
+  "voxymap.waypoints.builtinOn": "Intégrés : OUI",
+  "voxymap.waypoints.builtinOff": "Intégrés : NON"
 }

@@ -310,5 +310,7 @@
   "voxymap.waypoints.deleted": "Wegpunkt gelöscht",
   "voxymap.waypoints.copied": "Wegpunkt-Koordinaten kopiert",
   "voxymap.config.voxyWaypointsInWorld": "Eingebaute Wegpunkte in der Welt anzeigen",
-  "voxymap.config.desc.voxyWaypointsInWorld": "Eingebaute Wegpunkte über Xaeros In-World-Wegpunktdarstellung anzeigen. Benötigt Xaero's Minimap; schreibgeschützt. Ausgeblendete Wegpunkte bleiben verborgen."
+  "voxymap.config.desc.voxyWaypointsInWorld": "Eingebaute Wegpunkte über Xaeros In-World-Wegpunktdarstellung anzeigen. Benötigt Xaero's Minimap; schreibgeschützt. Ausgeblendete Wegpunkte bleiben verborgen.",
+  "voxymap.waypoints.builtinOn": "Eingebaut: AN",
+  "voxymap.waypoints.builtinOff": "Eingebaut: AUS"
 }

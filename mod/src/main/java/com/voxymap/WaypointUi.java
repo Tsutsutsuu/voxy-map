@@ -53,6 +53,7 @@ public final class WaypointUi {
     private static final int ACT_XAERO_ADD = 6;
     private static final int ACT_SAVE = 7;
     private static final int ACT_CANCEL = 8;
+    private static final int ACT_TOGGLE_BUILTIN = 9;
 
     private static final class Btn {
         final int action;
@@ -524,6 +525,11 @@ public final class WaypointUi {
             case ACT_SAVE:
                 saveEdit();
                 break;
+            case ACT_TOGGLE_BUILTIN:
+                VoxyMapConfig.VOXY_WAYPOINTS.set(!VoxyMapConfig.VOXY_WAYPOINTS.get());
+                VoxyMapConfig.save();
+                error = "";
+                break;
             default:
                 break;
         }
@@ -792,6 +798,12 @@ public final class WaypointUi {
         Btn add = fitted(font, ACT_ADD, tr("voxymap.waypoints.add"), 112);
         add.x = bodyX; add.y = footerTop; add.h = BTN_H;
         buttons.add(add);
+        Btn toggle = fitted(font, ACT_TOGGLE_BUILTIN,
+                tr(VoxyMapConfig.VOXY_WAYPOINTS.get() ? "voxymap.waypoints.builtinOn" : "voxymap.waypoints.builtinOff"), 132);
+        toggle.x = bodyX + add.w + BTN_GAP;
+        toggle.y = footerTop;
+        toggle.h = BTN_H;
+        buttons.add(toggle);
         List<Btn> right = new ArrayList<>();
         if (XaeroWaypoints.dialogAvailable()) {
             right.add(fitted(font, ACT_XAERO_ADD, tr("voxymap.waypoints.xaeroAdd"), 132));
@@ -800,8 +812,9 @@ public final class WaypointUi {
         int totalRight = 0;
         for (Btn b : right) totalRight += b.w + BTN_GAP;
         totalRight -= BTN_GAP;
-        if (add.w + BTN_GAP + totalRight > bodyW) {
-            int overflow = add.w + BTN_GAP + totalRight - bodyW;
+        int leftEdge = toggle.x + toggle.w;
+        if (leftEdge + BTN_GAP + totalRight > bodyX + bodyW) {
+            int overflow = leftEdge + BTN_GAP + totalRight - (bodyX + bodyW);
             for (Btn b : right) {
                 if (b.action == ACT_XAERO_ADD) {
                     fitButton(font, b, Math.max(40, b.w - overflow));
@@ -811,6 +824,10 @@ public final class WaypointUi {
             totalRight = 0;
             for (Btn b : right) totalRight += b.w + BTN_GAP;
             totalRight -= BTN_GAP;
+        }
+        if (leftEdge + BTN_GAP + totalRight > bodyX + bodyW) {
+            int overflow = leftEdge + BTN_GAP + totalRight - (bodyX + bodyW);
+            fitButton(font, toggle, Math.max(52, toggle.w - overflow));
         }
         int rx = pX + pW - PAD - totalRight;
         for (Btn b : right) {
@@ -1102,7 +1119,7 @@ public final class WaypointUi {
         if (mode == Mode.CONFIRM_DELETE) {
             int accent = b.action == ACT_DELETE ? VoxymapUi.COL_WARN : VoxymapUi.COL_ACCENT;
             VoxymapUi.drawDialogButton(g, font, b.x, b.y, b.w, b.h, b.label, accent, bh, fade);
-        } else if (b.action == ACT_ADD || b.action == ACT_CLOSE || b.action == ACT_XAERO_ADD) {
+        } else if (b.action == ACT_ADD || b.action == ACT_CLOSE || b.action == ACT_XAERO_ADD || b.action == ACT_TOGGLE_BUILTIN) {
             VoxymapUi.drawBottomButton(g, font, b.x, b.y, b.w, b.label, bh, fade, b.enabled);
         } else {
             int accent = b.action == ACT_SAVE ? VoxymapUi.COL_ACCENT : VoxymapUi.COL_BORDER;

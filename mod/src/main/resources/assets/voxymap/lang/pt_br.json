@@ -310,5 +310,7 @@
   "voxymap.waypoints.deleted": "Ponto de referência excluído",
   "voxymap.waypoints.copied": "Coordenadas do ponto copiadas",
   "voxymap.config.voxyWaypointsInWorld": "Mostrar pontos internos no mundo",
-  "voxymap.config.desc.voxyWaypointsInWorld": "Mostra os pontos internos no mundo pelo renderizador do Xaero. Requer Xaero's Minimap; somente leitura. Pontos ocultos continuam ocultos."
+  "voxymap.config.desc.voxyWaypointsInWorld": "Mostra os pontos internos no mundo pelo renderizador do Xaero. Requer Xaero's Minimap; somente leitura. Pontos ocultos continuam ocultos.",
+  "voxymap.waypoints.builtinOn": "Internos: SIM",
+  "voxymap.waypoints.builtinOff": "Internos: NÃO"
 }

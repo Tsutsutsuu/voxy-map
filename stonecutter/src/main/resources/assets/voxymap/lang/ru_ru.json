@@ -310,5 +310,7 @@
   "voxymap.waypoints.deleted": "Точка маршрута удалена",
   "voxymap.waypoints.copied": "Координаты точки скопированы",
   "voxymap.config.voxyWaypointsInWorld": "Показывать встроенные точки в мире",
-  "voxymap.config.desc.voxyWaypointsInWorld": "Показывать встроенные точки в мире через рендеринг Xaero. Требуется Xaero's Minimap; только чтение. Скрытые точки остаются скрытыми."
+  "voxymap.config.desc.voxyWaypointsInWorld": "Показывать встроенные точки в мире через рендеринг Xaero. Требуется Xaero's Minimap; только чтение. Скрытые точки остаются скрытыми.",
+  "voxymap.waypoints.builtinOn": "Встроен.: ВКЛ",
+  "voxymap.waypoints.builtinOff": "Встроен.: ВЫКЛ"
 }
