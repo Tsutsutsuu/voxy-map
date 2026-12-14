@@ -2489,7 +2489,7 @@ public class MapScreen extends Screen implements WaypointUi.Host {
             double sx = p.x;
             double sy = p.y;
             if (sx < -96 || sx > width + 96 || sy < -40 || sy > height + 40) continue;
-            float opacity = isOccluded3d(eyeX, eyeY, eyeZ, wp.x, wy, wp.z) ? 0.75f : 1f;
+            float opacity = isOccluded3d(eyeX, eyeY, eyeZ, wp.x, wy, wp.z) ? 0.5f : 1f;
             drawWaypointDot(g, sx, sy, wp.rgb, true, opacity);
             if (!labels) continue;
             String text = waypointLabel(wp.name, wp.initials, zoomEq);
@@ -2520,7 +2520,7 @@ public class MapScreen extends Screen implements WaypointUi.Host {
             double sx = p.x;
             double sy = p.y;
             if (sx < -96 || sx > width + 96 || sy < -40 || sy > height + 40) continue;
-            float opacity = isOccluded3d(eyeX, eyeY, eyeZ, wp.x, wy, wp.z) ? 0.75f : 1f;
+            float opacity = isOccluded3d(eyeX, eyeY, eyeZ, wp.x, wy, wp.z) ? 0.5f : 1f;
             drawWaypointDot(g, sx, sy, wp.color, false, opacity);
             if (!labels) continue;
             String text = waypointLabel(wp.name, wp.initials(), zoomEq);
