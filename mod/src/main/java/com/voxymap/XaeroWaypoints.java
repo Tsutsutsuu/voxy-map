@@ -840,7 +840,6 @@ public final class XaeroWaypoints {
     public static boolean setWaypoint(Wp wp, String name, int x, int y, int z, int rgb, boolean visible) {
         if (!available() || !manageUsable) { lastError = "unavailable"; return false; }
         if (wp == null || !wp.editableFields()) { lastError = "readonly"; return false; }
-        if (!editingAllowed()) { lastError = "permission"; return false; }
         String clean = BuiltinWaypoints.sanitizeName(name);
         if (clean.isEmpty() || !BuiltinWaypoints.validCoords(x, y, z)) { lastError = "invalid"; return false; }
         try {
@@ -879,9 +878,18 @@ public final class XaeroWaypoints {
     public static boolean deleteWaypoint(Wp wp) {
         if (!available() || !manageUsable) { lastError = "unavailable"; return false; }
         if (wp == null || !wp.editableFields()) { lastError = "readonly"; return false; }
-        if (!editingAllowed()) { lastError = "permission"; return false; }
         try {
             mSetRemove.invoke(wp.setHandle, wp.handle);
+            // 1.21.1's base WaypointSet.remove mutates the inherited list; verify it actually
+            // disappeared and fall back to removing from getList()/getWaypoints() directly if a
+            // future Xaero build copies the list somewhere else.
+            try {
+                Object list = waypointList(wp.setHandle);
+                if (list instanceof java.util.List<?> l && l.contains(wp.handle)) {
+                    ((java.util.List<Object>) l).remove(wp.handle);
+                }
+            } catch (Throwable ignored) {
+            }
             try {
                 if (!saveWorld(wp.sessionHandle, wp.worldHandle)) {
                     throw new IllegalStateException("Xaero world IO unavailable");

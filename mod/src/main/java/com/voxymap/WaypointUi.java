@@ -140,6 +140,9 @@ public final class WaypointUi {
     private int pX, pY, pW, pH;
     private int bodyX, bodyY, bodyW, bodyH, rowCap = 1, maxScroll;
     private int errorY = -1;
+    private int[] rowY = new int[0];
+    private int[] rowH = new int[0];
+    private int selectedTextRight;
     private final List<Btn> buttons = new ArrayList<>();
     private final int[][] fieldRect = new int[4][4];
     private final int[][] colorRect = new int[BuiltinWaypoints.PALETTE.length][4];
@@ -228,8 +231,7 @@ public final class WaypointUi {
         if (row == null) return;
         ensureNameInput();
         if (row.xaero) {
-            if (!XaeroWaypoints.managementAvailable() || !row.xwp.editableFields()
-                    || !XaeroWaypoints.editingAllowed()) {
+            if (!XaeroWaypoints.managementAvailable() || !row.xwp.editableFields()) {
                 error = "voxymap.waypoints.xaeroReadOnly";
                 return;
             }
@@ -433,9 +435,14 @@ public final class WaypointUi {
         }
         if (mode == Mode.MANAGER) {
             ensureRows();
-            if (mx >= bodyX && mx <= bodyX + bodyW && my >= bodyY && my < bodyY + rowCap * ROW_H) {
-                int idx = scroll + (int) ((my - bodyY) / ROW_H);
-                if (idx >= 0 && idx < rows.size()) selectIndex(idx);
+            if (mx >= bodyX && mx <= bodyX + bodyW && my >= bodyY && my <= bodyY + bodyH) {
+                for (int i = scroll; i < rows.size() && i < rowY.length; i++) {
+                    if (rowY[i] < 0) break;
+                    if (my >= rowY[i] && my < rowY[i] + rowH[i]) {
+                        selectIndex(i);
+                        break;
+                    }
+                }
             }
         } else if (mode == Mode.EDIT && editRects) {
             for (int i = 0; i < 4; i++) {
@@ -519,8 +526,7 @@ public final class WaypointUi {
     private void askDeleteSelected() {
         Row row = selectedRow();
         if (row == null) return;
-        if (row.xaero && (!XaeroWaypoints.managementAvailable() || !row.xwp.editableFields()
-                || !XaeroWaypoints.editingAllowed())) {
+        if (row.xaero && (!XaeroWaypoints.managementAvailable() || !row.xwp.editableFields())) {
             error = "voxymap.waypoints.xaeroReadOnly";
             return;
         }
@@ -782,20 +788,16 @@ public final class WaypointUi {
             buttons.add(save);
             return;
         }
-        // Manager: selected-row actions live in a top toolbar directly under the title, the
-        // creation/close actions stay in the config-style bottom bar.
-        boolean hasRow = !rows.isEmpty();
-        List<Btn> actions = new ArrayList<>();
-        actions.add(new Btn(ACT_EDIT, tr("voxymap.waypoints.edit"), btnWidth(font, tr("voxymap.waypoints.edit"))));
-        actions.add(new Btn(ACT_COPY, tr("voxymap.waypoints.copy"), btnWidth(font, tr("voxymap.waypoints.copy"))));
-        if (VoxyMapConfig.TELEPORT_ENABLED.get()) {
-            actions.add(new Btn(ACT_TELEPORT, tr("voxymap.waypoints.teleport"), btnWidth(font, tr("voxymap.waypoints.teleport"))));
-        }
-        actions.add(new Btn(ACT_DELETE, tr("voxymap.waypoints.delete"), btnWidth(font, tr("voxymap.waypoints.delete"))));
-        for (Btn b : actions) b.enabled = hasRow;
-        int nextY = placeWrapped(actions, headerBottom + 5, bodyX, bodyW, true);
-        Btn add = new Btn(ACT_ADD, tr("voxymap.waypoints.add"), btnWidth(font, tr("voxymap.waypoints.add")));
+        // Manager: no fixed action toolbar. Selected-row actions are drawn inline right after the
+        // selected item (before its source badge) and only while that row is selected. On very
+        // narrow/localised labels they wrap to a second line inside the same selected row.
         int footerTop = pY + pH - 8 - BTN_H;
+        int errH = error.isEmpty() ? 0 : 13;
+        int bottom = footerTop - (errH > 0 ? errH + 2 : 3);
+        bodyY = headerBottom + 4;
+        bodyH = Math.max(ROW_H, bottom - bodyY);
+        errorY = errH > 0 ? footerTop - errH : -1;
+        Btn add = new Btn(ACT_ADD, tr("voxymap.waypoints.add"), btnWidth(font, tr("voxymap.waypoints.add")));
         add.x = bodyX; add.y = footerTop; add.h = BTN_H;
         buttons.add(add);
         List<Btn> right = new ArrayList<>();
@@ -812,12 +814,62 @@ public final class WaypointUi {
             buttons.add(b);
             rx += b.w + BTN_GAP;
         }
-        int errH = error.isEmpty() ? 0 : 13;
-        int bottom = footerTop - (errH > 0 ? errH + 2 : 3);
-        bodyY = nextY + 4;
-        bodyH = Math.max(ROW_H, bottom - bodyY);
-        rowCap = Math.max(1, bodyH / ROW_H);
-        if (errH > 0) errorY = footerTop - errH;
+        Row selRow = selected >= 0 && selected < rows.size() ? rows.get(selected) : null;
+        List<Btn> actions = new ArrayList<>();
+        if (selRow != null) {
+            actions.add(new Btn(ACT_EDIT, tr("voxymap.waypoints.edit"), btnWidth(font, tr("voxymap.waypoints.edit"))));
+            actions.add(new Btn(ACT_COPY, tr("voxymap.waypoints.copy"), btnWidth(font, tr("voxymap.waypoints.copy"))));
+            if (VoxyMapConfig.TELEPORT_ENABLED.get()) {
+                actions.add(new Btn(ACT_TELEPORT, tr("voxymap.waypoints.teleport"), btnWidth(font, tr("voxymap.waypoints.teleport"))));
+            }
+            actions.add(new Btn(ACT_DELETE, tr("voxymap.waypoints.delete"), btnWidth(font, tr("voxymap.waypoints.delete"))));
+        }
+        int actionsTotal = 0;
+        for (int i = 0; i < actions.size(); i++) actionsTotal += actions.get(i).w + (i > 0 ? BTN_GAP : 0);
+        String selBadge = selRow == null ? "" : (selRow.xaero ? tr("voxymap.waypoints.badge.xaero") : tr("voxymap.waypoints.badge.builtin")).getString();
+        int selBadgeW = selRow == null ? 0 : font.width(selBadge) + 8;
+        int selBadgeX = bodyX + bodyW - 5 - selBadgeW;
+        boolean inline = selRow != null && actionsTotal <= Math.max(0, selBadgeX - 6 - (bodyX + 24) - 64);
+        int extraH = selRow != null && !inline ? BTN_H + 4 : 0;
+        rowCap = Math.max(1, (bodyH - extraH) / ROW_H);
+        rowCap = Math.min(rowCap, Math.max(1, rows.size()));
+        maxScroll = Math.max(0, rows.size() - rowCap);
+        scroll = clamp(scroll, 0, maxScroll);
+        if (selected >= 0) {
+            if (selected < scroll) scroll = selected;
+            if (selected >= scroll + rowCap) scroll = selected - rowCap + 1;
+            scroll = clamp(scroll, 0, maxScroll);
+        }
+        rowY = new int[rows.size()];
+        rowH = new int[rows.size()];
+        for (int i = 0; i < rowY.length; i++) rowY[i] = -1;
+        int ry = bodyY;
+        for (int i = scroll; i < rows.size(); i++) {
+            int rh = i == selected && !inline ? ROW_H + BTN_H + 4 : ROW_H;
+            if (ry + ROW_H > bodyY + bodyH) break;
+            rowY[i] = ry;
+            rowH[i] = rh;
+            ry += rh;
+        }
+        selectedTextRight = selBadgeX - 6;
+        if (selRow != null && selected >= 0 && selected < rowY.length && rowY[selected] >= 0) {
+            int sry = rowY[selected];
+            int ax;
+            int ay;
+            if (inline) {
+                ax = selBadgeX - 6 - actionsTotal;
+                ay = sry + (ROW_H - BTN_H) / 2;
+                selectedTextRight = Math.max(bodyX + 24, ax - 6);
+            } else {
+                ax = bodyX + 24;
+                ay = sry + ROW_H + 1;
+            }
+            for (Btn b : actions) {
+                b.x = ax; b.y = ay; b.h = BTN_H;
+                buttons.add(b);
+                ax += b.w + BTN_GAP;
+            }
+        }
     }
 
     private static int btnWidth(Font font, Component label) {
@@ -871,9 +923,6 @@ public final class WaypointUi {
 
     private void drawManager(GuiGraphicsExtractor g, Font font, int mouseX, int mouseY, float fade) {
         drawTitle(g, font, tr("voxymap.waypoints.title"), fade);
-        maxScroll = Math.max(0, rows.size() - rowCap);
-        scroll = clamp(scroll, 0, maxScroll);
-        ensureSelectedVisible();
         if (rows.isEmpty()) {
             String line = ellipsize(font, tr("voxymap.waypoints.empty").getString(), bodyW - 12);
             g.text(font, Component.literal(line), bodyX + (bodyW - font.width(line)) / 2,
@@ -884,22 +933,25 @@ public final class WaypointUi {
                         bodyY + Math.max(26, bodyH / 2 + 4), VoxymapUi.withAlpha(COL_BADGE_XAERO, fade));
             }
         } else {
-            int end = Math.min(rows.size(), scroll + rowCap);
-            for (int i = scroll; i < end; i++) {
+            for (int i = scroll; i < rows.size() && i < rowY.length; i++) {
+                if (rowY[i] < 0) break;
                 Row row = rows.get(i);
-                int ry = bodyY + (i - scroll) * ROW_H;
+                int ry = rowY[i];
+                int rh = rowH[i];
                 boolean sel = i == selected;
-                boolean hov = mouseX >= bodyX && mouseX <= bodyX + bodyW && mouseY >= ry && mouseY < ry + ROW_H;
+                boolean hov = mouseX >= bodyX && mouseX <= bodyX + bodyW && mouseY >= ry && mouseY < ry + rh;
                 float rowT = fade * clampF((contentT - (i - scroll) * 0.025f) / 0.16f);
                 if (rowT <= 0.01f) continue;
-                g.fill(bodyX, ry, bodyX + bodyW, ry + ROW_H, VoxymapUi.withAlpha(0x30101014, rowT));
-                float rh = hover("row:" + row.id, hov);
-                if (rh > 0.01f) {
-                    g.fill(bodyX, ry, bodyX + bodyW, ry + ROW_H, VoxymapUi.withAlpha(VoxymapUi.COL_ROW_HOVER, rowT * rh * 0.8f));
+                g.fill(bodyX, ry, bodyX + bodyW, ry + rh, VoxymapUi.withAlpha(0x30101014, rowT));
+                float rhv = hover("row:" + row.id, hov);
+                if (rhv > 0.01f) {
+                    g.fill(bodyX, ry, bodyX + bodyW, ry + rh, VoxymapUi.withAlpha(VoxymapUi.COL_ROW_HOVER, rowT * rhv * 0.8f));
                 }
                 if (sel) {
-                    g.fill(bodyX, ry, bodyX + bodyW, ry + ROW_H, VoxymapUi.withAlpha(VoxymapUi.COL_SELECTED, rowT));
-                    g.fill(bodyX, ry, bodyX + 2, ry + ROW_H, VoxymapUi.withAlpha(VoxymapUi.COL_ACCENT, rowT));
+                    g.fill(bodyX, ry, bodyX + bodyW, ry + rh, VoxymapUi.withAlpha(VoxymapUi.COL_SELECTED, rowT));
+                    // Xaero rows use the amber selection edge; built-in rows keep the blue accent.
+                    int stripe = row.xaero ? COL_BADGE_XAERO : VoxymapUi.COL_ACCENT;
+                    g.fill(bodyX, ry, bodyX + 2, ry + rh, VoxymapUi.withAlpha(stripe, rowT));
                 }
                 if (i > scroll) g.fill(bodyX, ry, bodyX + bodyW, ry + 1, VoxymapUi.withAlpha(0x20FFFFFF, rowT));
                 float itemAlpha = rowT * (row.visible ? 1f : 0.55f);
@@ -916,14 +968,15 @@ public final class WaypointUi {
                 g.fill(badgeX, ry + 16, badgeX + badgeW, ry + 17, VoxymapUi.withAlpha(badgeColor, rowT * 0.65f));
                 g.text(font, Component.literal(badgeLabel), badgeX + 4, ry + 7, VoxymapUi.withAlpha(badgeColor, itemAlpha));
                 int textX = bodyX + 24;
-                int maxNameW = Math.max(20, badgeX - 6 - textX);
+                int textRight = sel ? selectedTextRight : badgeX - 6;
+                int maxNameW = Math.max(20, textRight - textX);
                 String name = row.name;
                 if (!row.visible) name = name + " \u00b7 " + tr("voxymap.waypoints.hidden").getString();
                 g.text(font, Component.literal(ellipsize(font, name, maxNameW)), textX, ry + 5,
                         VoxymapUi.withAlpha(sel ? 0xFFFFFFFF : VoxymapUi.COL_TEXT, itemAlpha));
                 String coords = row.x + " " + row.y + " " + row.z;
                 if (!row.set.isEmpty()) coords += " \u00b7 " + row.set;
-                g.text(font, Component.literal(ellipsize(font, coords, bodyW - 30)), textX, ry + 17,
+                g.text(font, Component.literal(ellipsize(font, coords, Math.max(20, textRight - textX))), textX, ry + 17,
                         VoxymapUi.withAlpha(VoxymapUi.COL_DIM, itemAlpha));
             }
             if (rows.size() > rowCap && maxScroll > 0) {

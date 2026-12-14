@@ -586,6 +586,7 @@ public class MapScreen extends Screen implements WaypointUi.Host {
             drawMap(g, data, uiScale);
             drawMapOverlays(g, data, mouseX, mouseY);
             drawTrack2d(g, data);
+            collectLabelBlockers(mouseX, mouseY);
             drawBuiltinWaypoints(g, data, uiScale);
             drawXaeroWaypoints(g, data, uiScale);
         }
@@ -733,7 +734,7 @@ public class MapScreen extends Screen implements WaypointUi.Host {
      * Waypoint dot. Xaero's dots get a thin amber outer ring so they stay distinguishable from
      * Voxy Map's built-in waypoints on the map itself; both share the same dark halo + colour core.
      */
-    private void drawWaypointDot(GuiGraphicsExtractor g, double x, double y, int rgb, boolean xaero) {
+    private void drawWaypointDot(GuiGraphicsExtractor g, double x, double y, int rgb, boolean xaero, float opacity) {
         // Fractional position, exactly like the biome labels: round()ing to a whole GUI pixel made
         // the dot step 1 gui-pixel (4 device pixels at s=4) at a time, so panning looked jumpy.
         g.pose().pushMatrix();
@@ -741,11 +742,11 @@ public class MapScreen extends Screen implements WaypointUi.Host {
         if (xaero) {
             // 1 px amber frame around the 5x5 silhouette (7x7 total): the same "Xaero" colour used
             // by the source badge in the manager.
-            g.fill(-1, -1, 6, 6, 0xFFE0A040);
+            g.fill(-1, -1, 6, 6, VoxymapUi.withAlpha(0xFFE0A040, opacity));
         }
         // fill() end coordinates are exclusive: [0,5) is 5 px, [1,4) is the centred 3 px core
-        g.fill(0, 0, 5, 5, 0x90000000);
-        g.fill(1, 1, 4, 4, 0xFF000000 | rgb);
+        g.fill(0, 0, 5, 5, VoxymapUi.withAlpha(0x90000000, opacity));
+        g.fill(1, 1, 4, 4, VoxymapUi.withAlpha(0xFF000000 | rgb, opacity));
         g.pose().popMatrix();
     }
 
@@ -777,18 +778,17 @@ public class MapScreen extends Screen implements WaypointUi.Host {
         double cz = centerPz();
         // text batches are drawn after every fill, so a menu/dialog would not cover them: skip the
         // labels (but keep the dots) whenever such a layer is up
-        boolean textOk = VoxyMapConfig.XAERO_WAYPOINT_LABELS.get()
-                && contextMenuT <= 0.02f && styleMenuT <= 0.02f && !debugPanel && !modalOpen();
+        boolean textOk = VoxyMapConfig.XAERO_WAYPOINT_LABELS.get() && !modalOpen();
         double labelZoom = mapZoomDevice();
         for (XaeroWaypoints.Wp wp : waypoints) {
             double sx = width / 2.0 + (wp.x / (double) pb - cx) * mapZoomGui();
             double sy = height / 2.0 + (wp.z / (double) pb - cz) * mapZoomGui();
             if (sx < -160 || sx > width + 160 || sy < -12 || sy > height + 12) continue;
-            drawWaypointDot(g, sx, sy, wp.rgb, true);
+            drawWaypointDot(g, sx, sy, wp.rgb, true, 1f);
             if (!textOk) continue;
             String text = waypointLabel(wp.name, wp.initials, labelZoom);
             if (text == null) continue;
-            drawWaypointText(g, text, sx, sy, 0xFF000000 | wp.rgb, labelTextScale(true), false);
+            drawWaypointText(g, text, sx, sy, 0xFF000000 | wp.rgb, labelTextScale(true), true);
         }
     }
 
@@ -804,19 +804,18 @@ public class MapScreen extends Screen implements WaypointUi.Host {
         int pb = Math.max(1, data.getPixelBlocks());
         double cx = centerPx();
         double cz = centerPz();
-        boolean textOk = VoxyMapConfig.VOXY_WAYPOINT_LABELS.get()
-                && contextMenuT <= 0.02f && styleMenuT <= 0.02f && !debugPanel && !modalOpen();
+        boolean textOk = VoxyMapConfig.VOXY_WAYPOINT_LABELS.get() && !modalOpen();
         double labelZoom = mapZoomDevice();
         for (BuiltinWaypoints.Entry wp : waypoints) {
             if (!wp.visible) continue;
             double sx = width / 2.0 + (wp.x / (double) pb - cx) * mapZoomGui();
             double sy = height / 2.0 + (wp.z / (double) pb - cz) * mapZoomGui();
             if (sx < -160 || sx > width + 160 || sy < -12 || sy > height + 12) continue;
-            drawWaypointDot(g, sx, sy, wp.color, false);
+            drawWaypointDot(g, sx, sy, wp.color, false, 1f);
             if (!textOk) continue;
             String text = waypointLabel(wp.name, wp.initials(), labelZoom);
             if (text == null) continue;
-            drawWaypointText(g, text, sx, sy, 0xFF000000 | wp.color, labelTextScale(true), false);
+            drawWaypointText(g, text, sx, sy, 0xFF000000 | wp.color, labelTextScale(true), true);
         }
     }
 
@@ -848,12 +847,12 @@ public class MapScreen extends Screen implements WaypointUi.Host {
             double sx = p.x;
             double sy = p.y;
             if (sx < -96 || sx > width + 96 || sy < -40 || sy > height + 40) continue;
-            if (isOccluded3d(eyeX, eyeY, eyeZ, wp.x, wy, wp.z)) continue;
-            drawWaypointDot(g, sx, sy, wp.rgb, true);
+            float opacity = isOccluded3d(eyeX, eyeY, eyeZ, wp.x, wy, wp.z) ? 0.75f : 1f;
+            drawWaypointDot(g, sx, sy, wp.rgb, true, opacity);
             if (!labels) continue;
             String text = waypointLabel(wp.name, wp.initials, zoomEq);
             if (text == null) continue;
-            drawWaypointText(g, text, sx, sy, 0xFF000000 | wp.rgb, labelTextScale(false), true);
+            drawWaypointText(g, text, sx, sy, VoxymapUi.withAlpha(0xFF000000 | wp.rgb, opacity), labelTextScale(false), true);
         }
     }
 
@@ -879,12 +878,12 @@ public class MapScreen extends Screen implements WaypointUi.Host {
             double sx = p.x;
             double sy = p.y;
             if (sx < -96 || sx > width + 96 || sy < -40 || sy > height + 40) continue;
-            if (isOccluded3d(eyeX, eyeY, eyeZ, wp.x, wy, wp.z)) continue;
-            drawWaypointDot(g, sx, sy, wp.color, false);
+            float opacity = isOccluded3d(eyeX, eyeY, eyeZ, wp.x, wy, wp.z) ? 0.75f : 1f;
+            drawWaypointDot(g, sx, sy, wp.color, false, opacity);
             if (!labels) continue;
             String text = waypointLabel(wp.name, wp.initials(), zoomEq);
             if (text == null) continue;
-            drawWaypointText(g, text, sx, sy, 0xFF000000 | wp.color, labelTextScale(false), true);
+            drawWaypointText(g, text, sx, sy, VoxymapUi.withAlpha(0xFF000000 | wp.color, opacity), labelTextScale(false), true);
         }
     }
 
@@ -1613,15 +1612,15 @@ public class MapScreen extends Screen implements WaypointUi.Host {
     }
 
     private int contextMenuExportRow() {
-        return contextMenuAddWaypointRow() + 1;
+        return contextMenuAddWaypointRow() + 1 + (xaeroMenuRow() ? 1 : 0);
     }
 
     private int contextMenuXaeroRow() {
-        return contextMenuExportRow() + 1;
+        return contextMenuAddWaypointRow() + 1;
     }
 
     private int contextMenuRows() {
-        return contextMenuExportRow() + 1 + (xaeroMenuRow() ? 1 : 0);
+        return contextMenuExportRow() + 1;
     }
 
     private int contextMenuWidth() {
@@ -2393,6 +2392,11 @@ public class MapScreen extends Screen implements WaypointUi.Host {
      */
     private void collectLabelBlockers(int mouseX, int mouseY) {
         labelBlockers.clear();
+        if (debugPanel) {
+            // Debug readout is a modal layer of its own: it replaces all controls and text under it.
+            labelBlockers.add(new int[]{0, 0, width, height});
+            return;
+        }
         // config button (top-left)
         labelBlockers.add(new int[]{6, 6, 8 + configWidth() + 2, 30});
         // map scale panel (top-right)
@@ -2405,7 +2409,7 @@ public class MapScreen extends Screen implements WaypointUi.Host {
         int d3x = width - 8 - selW - 6 - d3w;
         labelBlockers.add(new int[]{d3x - 2, STYLE_ROW_Y - 2, d3x + d3w + 2, STYLE_ROW_Y + 22});
         // palette dropdown (only while open)
-        if (styleMenuOpen) {
+        if (styleMenuOpen || styleMenuT > 0.02f) {
             int menuW = styleMenuWidth();
             labelBlockers.add(new int[]{width - 8 - menuW - 2, STYLE_ROW_Y + 22, width - 6,
                     STYLE_ROW_Y + 24 + MapStyles.NAMES.length * 20 + 6});
@@ -2416,6 +2420,9 @@ public class MapScreen extends Screen implements WaypointUi.Host {
         labelBlockers.add(new int[]{6, height - 80, 8 + distanceWidth() + 2, height - 56});
         // track overlay toggle (top of the stack)
         labelBlockers.add(new int[]{6, height - 104, 8 + trackWidth() + 2, height - 80});
+        // waypoint manager button (top of the stack after 0.6.5)
+        int wpw = font.width(Component.translatable("voxymap.ui.waypoints")) + 12;
+        labelBlockers.add(new int[]{6, height - 128, 8 + wpw + 2, height - 104});
         // refresh (bottom-right)
         Component refresh = refreshComponent();
         int rw = font.width(refresh) + 12;
@@ -2651,11 +2658,12 @@ public class MapScreen extends Screen implements WaypointUi.Host {
             drawMenuRow(g, x, y + 2 + rowH * row++, w, rowH, tp, "ctx:teleport", mouseX, mouseY, rowAlpha(t, 1));
         }
         drawMenuRow(g, x, y + 2 + rowH * row++, w, rowH, addWp, "ctx:addWaypoint", mouseX, mouseY, rowAlpha(t, row - 1));
-        drawMenuRow(g, x, y + 2 + rowH * row++, w, rowH, exp, "ctx:export", mouseX, mouseY, rowAlpha(t, row - 1));
         if (xaero) {
             drawMenuRow(g, x, y + 2 + rowH * contextMenuXaeroRow(), w, rowH, xa, "ctx:xaero", mouseX, mouseY,
-                    rowAlpha(t, row));
+                    rowAlpha(t, contextMenuXaeroRow()));
         }
+        int exportRow = contextMenuExportRow();
+        drawMenuRow(g, x, y + 2 + rowH * exportRow, w, rowH, exp, "ctx:export", mouseX, mouseY, rowAlpha(t, exportRow));
     }
 
 
@@ -2899,14 +2907,14 @@ public class MapScreen extends Screen implements WaypointUi.Host {
                 waypointUi.openAdd(menuWorldX, menuWorldY, menuWorldZ);
                 return true;
             }
+            if (xaeroMenuRow() && inMenu((int) mx, (int) my, contextMenuXaeroRow())) {
+                openXaeroAddWaypoint();
+                return true;
+            }
             int exportRow = contextMenuExportRow();
             if (inMenu((int) mx, (int) my, exportRow)) {
                 exportMap();
                 menuOpen = false;
-                return true;
-            }
-            if (xaeroMenuRow() && inMenu((int) mx, (int) my, contextMenuXaeroRow())) {
-                openXaeroAddWaypoint();
                 return true;
             }
             menuOpen = false;
