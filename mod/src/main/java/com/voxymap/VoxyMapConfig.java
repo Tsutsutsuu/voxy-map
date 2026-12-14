@@ -185,7 +185,7 @@ public final class VoxyMapConfig {
                 .define("hideHud", true), true);
         SHOW_START_NOTICE = new Value<>(b.comment("Show the early-development / feedback notice when the map opens")
                 .define("showStartNotice", true), true);
-        ICON_BUTTONS = new Value<>(b.comment("Use compact icons instead of text for the six map buttons (config, refresh, waypoints, track, biomes, contours)")
+        ICON_BUTTONS = new Value<>(b.comment("Use compact icons instead of text for the map buttons (config, refresh, waypoints, track, render distance, biomes, contours)")
                 .define("iconButtons", true), true);
         TELEPORT_ENABLED = new Value<>(b.comment("Offer the teleport entry in the right-click menu")
                 .define("teleportEnabled", true), true);

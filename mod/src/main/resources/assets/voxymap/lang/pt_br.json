@@ -315,5 +315,5 @@
   "voxymap.waypoints.builtinOff": "Internos: NÃO",
   "voxymap.waypoints.show": "Mostrar pontos",
   "voxymap.config.iconButtons": "Botões com ícones",
-  "voxymap.config.desc.iconButtons": "Substitui o texto dos seis botões de mapa compatíveis por ícones compactos; passe o mouse sobre um ícone para ver o texto."
+  "voxymap.config.desc.iconButtons": "Substitui o texto dos botões de mapa compatíveis por ícones compactos; passe o mouse sobre um ícone para ver o texto."
 }

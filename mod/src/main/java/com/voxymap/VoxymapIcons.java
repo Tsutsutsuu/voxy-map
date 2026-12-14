@@ -6,11 +6,11 @@ import net.minecraft.resources.ResourceLocation;
 
 /** The six optional button icons (16x16, white transparent glyphs, tinted like button text). */
 public final class VoxymapIcons {
-    public enum Icon { CONFIG, REFRESH, WAYPOINTS, TRACK, BIOMES, CONTOURS }
+    public enum Icon { CONFIG, REFRESH, WAYPOINTS, TRACK, BIOMES, CONTOURS, RENDER_DISTANCE }
 
     private static final ResourceLocation[] TEXTURES = {
             tex("config.png"), tex("refresh.png"), tex("waypoints.png"),
-            tex("track.png"), tex("biomes.png"), tex("contours.png")
+            tex("track.png"), tex("biomes.png"), tex("contours.png"), tex("render_distance.png")
     };
 
     private VoxymapIcons() {

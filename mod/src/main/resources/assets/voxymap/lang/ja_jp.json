@@ -315,5 +315,5 @@
   "voxymap.waypoints.builtinOff": "組込: 非表示",
   "voxymap.waypoints.show": "ウェイポイントを表示",
   "voxymap.config.iconButtons": "ボタンをアイコン表示",
-  "voxymap.config.desc.iconButtons": "対応する6つのマップボタンの文字をコンパクトなアイコンに置き換えます。ホバーで元の文字を表示します。"
+  "voxymap.config.desc.iconButtons": "対応するマップボタンの文字をコンパクトなアイコンに置き換えます。ホバーで元の文字を表示します。"
 }

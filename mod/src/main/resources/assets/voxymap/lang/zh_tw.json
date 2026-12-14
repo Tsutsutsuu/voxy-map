@@ -315,5 +315,5 @@
   "voxymap.waypoints.builtinOff": "內建路徑：隱藏",
   "voxymap.waypoints.show": "顯示路徑點",
   "voxymap.config.iconButtons": "按鈕使用圖示",
-  "voxymap.config.desc.iconButtons": "將六個支援的地圖按鈕文字替換為緊湊圖示；懸停圖示可查看原文字。"
+  "voxymap.config.desc.iconButtons": "將支援的地圖按鈕文字替換為緊湊圖示；懸停圖示可查看原文字。"
 }

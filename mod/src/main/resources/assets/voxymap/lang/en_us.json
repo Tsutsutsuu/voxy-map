@@ -315,5 +315,5 @@
   "voxymap.waypoints.builtinOff": "Built-in: OFF",
   "voxymap.waypoints.show": "Show waypoints",
   "voxymap.config.iconButtons": "Use icon buttons",
-  "voxymap.config.desc.iconButtons": "Replace the six supported map button labels with compact icons; hover an icon to see its text."
+  "voxymap.config.desc.iconButtons": "Replace supported map button labels with compact icons; hover an icon to see its text."
 }

@@ -145,7 +145,7 @@ public class MapScreen extends Screen implements WaypointUi.Host {
     private float iconTipT;
     private String iconTipKey;
     private String iconTipText;
-    private static final int ICON_BTN_W = 28;
+    private static final int ICON_BTN_W = 24;
     private float openT = 1f;
     private boolean closing;
     private float closeT;
@@ -1106,7 +1106,7 @@ public class MapScreen extends Screen implements WaypointUi.Host {
     }
 
     private int distanceWidth() {
-        return font.width(Component.translatable("voxymap.ui.renderDistance")) + 12;
+        return iconButtons() ? ICON_BTN_W : font.width(Component.translatable("voxymap.ui.renderDistance")) + 12;
     }
 
     private int contoursWidth() {
@@ -1603,8 +1603,14 @@ public class MapScreen extends Screen implements WaypointUi.Host {
         Component rdText = Component.translatable("voxymap.ui.renderDistance");
         int rdw = distanceWidth();
         int rdY = by - 48;
-        drawToggle(g, "distance", bx, rdY, rdw, rdText, distanceOn,
-                mouseX >= bx && mouseX <= bx + rdw && mouseY >= rdY && mouseY <= rdY + 20, !busy);
+        boolean rdHover = mouseX >= bx && mouseX <= bx + rdw && mouseY >= rdY && mouseY <= rdY + 20;
+        if (icons) {
+            if (rdHover) { iconTipKey = "tip:distance"; iconTipText = rdText.getString(); }
+            VoxymapUi.drawFloatingIconButton(g, bx, rdY, rdw, VoxymapIcons.Icon.RENDER_DISTANCE,
+                    busy ? 0f : hoverAmount("distance", rdHover), 1f, !busy, distanceOn);
+        } else {
+            drawToggle(g, "distance", bx, rdY, rdw, rdText, distanceOn, rdHover, !busy);
+        }
         // track overlay toggle (session state: switching it off clears the path)
         Component trText = Component.translatable("voxymap.ui.track");
         int trw = trackWidth();
@@ -3007,8 +3013,7 @@ public class MapScreen extends Screen implements WaypointUi.Host {
             }
             return true;
         }
-        Component rdText = Component.translatable("voxymap.ui.renderDistance");
-        int rdw = font.width(rdText) + 12;
+        int rdw = distanceWidth();
         int rdY = by - 48;
         if (button == 0 && mx >= bx && mx <= bx + rdw && my >= rdY && my <= rdY + 20) {
             if (!data.isLoading() && !data.isStyleChanging()) {
