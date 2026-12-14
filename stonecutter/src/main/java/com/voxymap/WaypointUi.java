@@ -145,6 +145,7 @@ public final class WaypointUi {
     private int[] rowY = new int[0];
     private int[] rowH = new int[0];
     private int selectedTextRight;
+    private boolean scrollToSelection;
     private final List<Btn> buttons = new ArrayList<>();
     private final int[][] fieldRect = new int[4][4];
     private final int[][] colorRect = new int[BuiltinWaypoints.PALETTE.length][4];
@@ -176,6 +177,7 @@ public final class WaypointUi {
         buttons.clear();
         hoverMap.clear();
         scroll = 0;
+        scrollToSelection = true;
     }
 
     public void openManager() {
@@ -282,6 +284,7 @@ public final class WaypointUi {
         error = "";
         editRects = false;
         contentT = 0f;
+        scrollToSelection = true;
         rowsDirty = true;
         ensureRows();
     }
@@ -471,6 +474,7 @@ public final class WaypointUi {
         if (!closing && mode == Mode.MANAGER && scrollY != 0) {
             ensureRows();
             if (mx >= bodyX && mx <= bodyX + bodyW && my >= bodyY && my <= bodyY + bodyH) {
+                scrollToSelection = false;
                 scroll = clamp(scroll + (scrollY > 0 ? -1 : 1), 0, maxScroll);
             }
         }
@@ -671,6 +675,7 @@ public final class WaypointUi {
         if (rows.isEmpty()) return;
         selected = clamp(idx, 0, rows.size() - 1);
         selectedId = rows.get(selected).id;
+        scrollToSelection = true;
         if (!error.isEmpty()) error = "";
         ensureSelectedVisible();
     }
@@ -837,11 +842,12 @@ public final class WaypointUi {
         rowCap = Math.min(rowCap, Math.max(1, rows.size()));
         maxScroll = Math.max(0, rows.size() - rowCap);
         scroll = clamp(scroll, 0, maxScroll);
-        if (selected >= 0) {
+        if (scrollToSelection && selected >= 0) {
             if (selected < scroll) scroll = selected;
             if (selected >= scroll + rowCap) scroll = selected - rowCap + 1;
             scroll = clamp(scroll, 0, maxScroll);
         }
+        scrollToSelection = false;
         rowY = new int[rows.size()];
         rowH = new int[rows.size()];
         for (int i = 0; i < rowY.length; i++) rowY[i] = -1;
