@@ -3,7 +3,9 @@ package com.voxymap;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.texture.AbstractTexture;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -628,7 +630,7 @@ public class MapScreen extends Screen implements WaypointUi.Host {
             drawStartNotice(g, mouseX, mouseY);
         }
         if (waypointUi.isOpen()) {
-            waypointUi.render(g, font, width, height, mouseX, mouseY);
+            waypointUi.render(g, font, width, height, mouseX, mouseY, partialTick);
         }
         g.pose().popMatrix();
     }
@@ -2773,7 +2775,7 @@ public class MapScreen extends Screen implements WaypointUi.Host {
     public boolean keyPressed(KeyEvent e) {
         int keyCode = e.key();
         if (waypointUi.isOpen()) {
-            waypointUi.keyPressed(keyCode);
+            waypointUi.keyPressed(keyCode, e.scancode(), e.modifiers());
             return true;
         }
         if (startNotice && keyCode == GLFW.GLFW_KEY_ESCAPE) {
@@ -2805,7 +2807,7 @@ public class MapScreen extends Screen implements WaypointUi.Host {
     @Override
     public boolean charTyped(CharacterEvent e) {
         if (waypointUi.isOpen()) {
-            waypointUi.charTyped(e.codepointAsString());
+            waypointUi.charTyped(e.codepoint());
             return true;
         }
         return super.charTyped(e);
@@ -3112,6 +3114,21 @@ public class MapScreen extends Screen implements WaypointUi.Host {
         var p = Minecraft.getInstance().player;
         if (p == null) return null;
         return new int[]{(int) Math.floor(p.getX()), (int) Math.floor(p.getY()), (int) Math.floor(p.getZ())};
+    }
+
+    @Override
+    public Font waypointFont() {
+        return font;
+    }
+
+    @Override
+    public void waypointNameFocusChanged(EditBox widget, boolean focused) {
+        if (widget == null) return;
+        if (focused) {
+            setFocused(widget);
+        } else if (getFocused() == widget) {
+            setFocused(null);
+        }
     }
 
     /** Loads/switches the built-in waypoint book for the current save+dimension when needed. */

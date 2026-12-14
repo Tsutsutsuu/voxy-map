@@ -3,9 +3,11 @@ package com.voxymap;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
 import com.voxymap.compat.GuiGraphicsExtractor;
 import com.voxymap.compat.GuiPipelines;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -604,7 +606,7 @@ public class MapScreen extends Screen implements WaypointUi.Host {
         }
         drawNotification(g);
         if (waypointUi.isOpen()) {
-            waypointUi.render(g, font, width, height, mouseX, mouseY);
+            waypointUi.render(g, font, width, height, mouseX, mouseY, partialTick);
         }
         g.pose().popMatrix();
     }
@@ -2725,7 +2727,7 @@ public class MapScreen extends Screen implements WaypointUi.Host {
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         // 1.21.1: 26.2's KeyEvent is unwrapped into the (keyCode, scanCode, modifiers) parameters.
         if (waypointUi.isOpen()) {
-            waypointUi.keyPressed(keyCode);
+            waypointUi.keyPressed(keyCode, scanCode, modifiers);
             return true;
         }
         if (startNotice && keyCode == GLFW.GLFW_KEY_ESCAPE) {
@@ -2757,7 +2759,7 @@ public class MapScreen extends Screen implements WaypointUi.Host {
     @Override
     public boolean charTyped(char codePoint, int modifiers) {
         if (waypointUi.isOpen()) {
-            waypointUi.charTyped(String.valueOf(codePoint));
+            waypointUi.charTyped((int) codePoint);
             return true;
         }
         return super.charTyped(codePoint, modifiers);
@@ -3062,6 +3064,21 @@ public class MapScreen extends Screen implements WaypointUi.Host {
         var p = Minecraft.getInstance().player;
         if (p == null) return null;
         return new int[]{(int) Math.floor(p.getX()), (int) Math.floor(p.getY()), (int) Math.floor(p.getZ())};
+    }
+
+    @Override
+    public Font waypointFont() {
+        return font;
+    }
+
+    @Override
+    public void waypointNameFocusChanged(EditBox widget, boolean focused) {
+        if (widget == null) return;
+        if (focused) {
+            setFocused(widget);
+        } else if (getFocused() == widget) {
+            setFocused(null);
+        }
     }
 
     /** Loads/switches the built-in waypoint book for the current save+dimension when needed. */

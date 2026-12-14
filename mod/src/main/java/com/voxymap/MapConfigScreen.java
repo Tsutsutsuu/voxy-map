@@ -1088,10 +1088,7 @@ public class MapConfigScreen extends Screen {
     }
 
     private void drawCheckbox(GuiGraphicsExtractor g, int x, int y, boolean on, Component label) {
-        g.fill(x, y, x + 10, y + 10, on ? COL_SELECTED : 0xE0101216);
-        g.fill(x, y, x + 10, y + 1, COL_BORDER);
-        if (on) g.fill(x + 2, y + 3, x + 8, y + 8, COL_ACCENT);
-        g.text(font, label, x + 15, y + 1, COL_TEXT);
+        VoxymapUi.drawCheckbox(g, font, x, y, on, label, 1f);
     }
 
     /** Same shape/size/colour for every button inside the feedback panel. */
@@ -1099,11 +1096,7 @@ public class MapConfigScreen extends Screen {
                                  int accent, int mouseX, int mouseY) {
         boolean hovered = mouseX >= x && mouseX <= x + w && mouseY >= y && mouseY <= y + h;
         float bh = hover("small:" + label.getString(), hovered, lastDt);
-        g.fill(x, y, x + w, y + h, COL_PANEL_OFF);
-        if (bh > 0.01f) g.fill(x, y, x + w, y + h, withAlpha(COL_ROW_HOVER, bh));
-        g.fill(x, y, x + w, y + 1, lerpColor(accent, 0xFFFFFFFF, bh * 0.3f));
-        g.text(font, label, x + (w - font.width(label)) / 2, y + (h - font.lineHeight) / 2 + 1,
-                lerpColor(COL_TEXT, 0xFFFFFFFF, bh));
+        VoxymapUi.drawSmallButton(g, font, x, y, w, h, label, accent, bh, 1f, true);
     }
 
     /** In-game feedback editor: free text, report tips, optional mod list / log, one send button. */
@@ -1322,12 +1315,7 @@ public class MapConfigScreen extends Screen {
         int w = btnWidth(label);
         boolean hover = mouseX >= x && mouseX <= x + w && mouseY >= y && mouseY <= y + BTN_H;
         float bh = hover("btn:" + label.getString(), hover, lastDt);
-        g.fill(x, y, x + w, y + BTN_H, withAlpha(COL_PANEL, fade));
-        if (bh > 0.01f) {
-            g.fill(x, y, x + w, y + BTN_H, withAlpha(COL_ROW_HOVER, fade * bh));
-        }
-        g.fill(x, y, x + w, y + 1, withAlpha(lerpColor(COL_BORDER, COL_ACCENT, bh), fade));
-        g.text(font, label, x + 6, y + 6, withAlpha(lerpColor(COL_TEXT, 0xFFFFFFFF, bh), fade));
+        VoxymapUi.drawBottomButton(g, font, x, y, w, label, bh, fade, true);
     }
 
     /**

@@ -2,25 +2,24 @@ package com.voxymap;
 
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.network.chat.Component;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
- * In-map waypoint manager / editor. Drawn as a modal layer on top of MapScreen so there is no
- * extra screen transition, no new key binding, and the map state (3D camera, open animation,
- * loaded tiles) is untouched while the panel is open.
+ * In-map waypoint manager / editor, drawn as a modal layer on top of MapScreen.
  *
- * <p>Rows are a unified list: built-in Voxy Map waypoints first, then Xaero's Minimap waypoints.
- * Every row carries a coloured source badge; Xaero rows also show their set name. Editing a
- * built-in row goes through {@link BuiltinWaypoints}; editing a Xaero row goes through
- * {@link XaeroWaypoints} (Xaero's own objects + saveWorld).</p>
+ * <p>Visual language and controls come from {@link VoxymapUi}, the same painters used by the
+ * configuration/feedback screen. The name field is a real vanilla EditBox (via
+ * {@link WaypointTextField}) so Chinese/IME input works exactly like the feedback dialog on each
+ * platform. No new screen or key binding is needed.</p>
  *
- * <p>The class is copied verbatim to the NeoForge tree except for the GuiGraphicsExtractor
- * import, so it deliberately uses no version-specific Screen/input types: MapScreen translates
- * its own input events into the plain int/string methods here.</p>
+ * <p>Copied verbatim to the NeoForge tree except for the GuiGraphicsExtractor import.</p>
  */
 public final class WaypointUi {
     public interface Host {
@@ -30,25 +29,18 @@ public final class WaypointUi {
         void waypointInvalidateCache();
         boolean waypointOpenXaeroAddHere();
         int[] waypointPlayerPos();
+        Font waypointFont();
+        void waypointNameFocusChanged(EditBox widget, boolean focused);
     }
 
-    private static final int COL_PANEL = 0xF014171C;
-    private static final int COL_FIELD = 0xF00C1015;
-    private static final int COL_BORDER = 0xFF3A424C;
-    private static final int COL_ACCENT = 0xFF4F9BC4;
-    private static final int COL_SELECTED = 0xE02A3A50;
-    private static final int COL_ROW_HOVER = 0x504F9BC4;
-    private static final int COL_TEXT = 0xFFE8EAED;
-    private static final int COL_DIM = 0xFF8C949E;
-    private static final int COL_ERROR = 0xFFFF8080;
-    private static final int COL_XAERO = 0xFFFFB74D;
-    private static final int COL_BUILTIN = 0xFF6FC3F0;
+    private static final int COL_BADGE_XAERO = VoxymapUi.COL_WARN;
+    private static final int COL_BADGE_BUILTIN = VoxymapUi.COL_ACCENT;
 
-    private static final int HEADER_H = 28;
+    private static final int HEADER_H = 24;
     private static final int PAD = 8;
-    private static final int ROW_H = 26;
+    private static final int ROW_H = 30;
     private static final int BTN_H = 20;
-    private static final int BTN_GAP = 5;
+    private static final int BTN_GAP = 6;
 
     private enum Mode { CLOSED, MANAGER, EDIT, CONFIRM_DELETE }
 
@@ -65,7 +57,7 @@ public final class WaypointUi {
     private static final class Btn {
         final int action;
         final Component label;
-        final int w;
+        int w;
         int x, y, h;
         boolean enabled = true;
 
@@ -116,6 +108,13 @@ public final class WaypointUi {
 
     private final Host host;
     private Mode mode = Mode.CLOSED;
+    private boolean closing;
+    private float appearT;
+    private float contentT = 1f;
+    private long lastNs;
+    private float lastDt = 0.016f;
+    private final Map<String, Float> hoverMap = new HashMap<>();
+
     private List<Row> rows = List.of();
     private boolean rowsDirty = true;
     private int selected = -1;
@@ -131,10 +130,10 @@ public final class WaypointUi {
     private final String[] fields = new String[]{"", "", "", ""};
     private int focus;
     private int editColor = BuiltinWaypoints.PALETTE[0];
-    /** Original colour of an edited entry; kept untouched unless the user picks a swatch. */
     private int editOriginalColor = BuiltinWaypoints.PALETTE[0];
     private boolean editColorTouched;
     private boolean editVisible = true;
+    private WaypointTextField nameInput;
 
     // layout (recomputed every render, read by hit tests)
     private int viewW = 480, viewH = 270;
@@ -155,33 +154,37 @@ public final class WaypointUi {
         return mode != Mode.CLOSED;
     }
 
-    public boolean isEditing() {
-        return mode == Mode.EDIT;
-    }
-
-    public boolean isManager() {
-        return mode == Mode.MANAGER;
-    }
-
-    /** Only true while the manager (not the editor) is showing; map overlays can keep drawing dots. */
-    public boolean isModalOverlay() {
-        return mode != Mode.CLOSED;
-    }
-
     public void close() {
+        if (mode == Mode.CLOSED) return;
+        releaseTextFocus();
+        closing = true;
+    }
+
+    private void forceClose() {
+        releaseTextFocus();
         mode = Mode.CLOSED;
+        closing = false;
+        appearT = 0f;
+        contentT = 1f;
         error = "";
         editRects = false;
         buttons.clear();
+        hoverMap.clear();
+        scroll = 0;
     }
 
     public void openManager() {
         BuiltinWaypoints.reloadIfCorrupt();
         rowsDirty = true;
         ensureRows();
+        boolean wasClosed = mode == Mode.CLOSED || closing;
+        releaseTextFocus();
         mode = Mode.MANAGER;
+        closing = false;
         error = "";
         editRects = false;
+        if (wasClosed) appearT = 0f;
+        contentT = 0f;
         if (selected < 0 && !rows.isEmpty()) {
             selected = 0;
             selectedId = rows.get(0).id;
@@ -194,7 +197,11 @@ public final class WaypointUi {
         ensureRows();
         int builtinCount = 0;
         for (Row r : rows) if (!r.xaero) builtinCount++;
-        fields[0] = Component.translatable("voxymap.waypoints.defaultName", builtinCount + 1).getString();
+        String def = Component.translatable("voxymap.waypoints.defaultName", builtinCount + 1).getString();
+        boolean wasClosed = mode == Mode.CLOSED || closing;
+        ensureNameInput();
+        nameInput.setValue(def);
+        fields[0] = def;
         fields[1] = Integer.toString(x);
         fields[2] = Integer.toString(y);
         fields[3] = Integer.toString(z);
@@ -210,18 +217,25 @@ public final class WaypointUi {
         error = "";
         editRects = false;
         mode = Mode.EDIT;
+        closing = false;
+        if (wasClosed) appearT = 0f;
+        contentT = 0f;
+        applyFocus(0);
     }
 
     private void openEditSelected() {
         Row row = selectedRow();
         if (row == null) return;
+        ensureNameInput();
         if (row.xaero) {
             if (!XaeroWaypoints.managementAvailable() || !row.xwp.editableFields()
                     || !XaeroWaypoints.editingAllowed()) {
                 error = "voxymap.waypoints.xaeroReadOnly";
                 return;
             }
-            fields[0] = row.xwp.name == null ? "" : row.xwp.name;
+            String name = row.xwp.name == null ? "" : row.xwp.name;
+            nameInput.setValue(name);
+            fields[0] = name;
             fields[1] = Integer.toString(row.xwp.x);
             fields[2] = Integer.toString(row.xwp.y);
             fields[3] = Integer.toString(row.xwp.z);
@@ -235,6 +249,7 @@ public final class WaypointUi {
             editNew = false;
         } else {
             BuiltinWaypoints.Entry e = row.builtin;
+            nameInput.setValue(e.name);
             fields[0] = e.name;
             fields[1] = Integer.toString(e.x);
             fields[2] = Integer.toString(e.y);
@@ -252,6 +267,19 @@ public final class WaypointUi {
         error = "";
         editRects = false;
         mode = Mode.EDIT;
+        closing = false;
+        contentT = 0f;
+        applyFocus(0);
+    }
+
+    private void backToManager() {
+        releaseTextFocus();
+        mode = Mode.MANAGER;
+        error = "";
+        editRects = false;
+        contentT = 0f;
+        rowsDirty = true;
+        ensureRows();
     }
 
     private void ensureRows() {
@@ -288,32 +316,53 @@ public final class WaypointUi {
         return rows.get(selected);
     }
 
+    // ---- text field / focus -------------------------------------------------------------------
+
+    private WaypointTextField ensureNameInput() {
+        if (nameInput == null) nameInput = new WaypointTextField(host.waypointFont(), 0, 0, 100, 16);
+        return nameInput;
+    }
+
+    private void applyFocus(int newFocus) {
+        focus = newFocus;
+        WaypointTextField ni = nameInput;
+        if (ni == null) return;
+        boolean nameFocused = newFocus == 0;
+        ni.setFocused(nameFocused);
+        host.waypointNameFocusChanged(ni.widget(), nameFocused);
+    }
+
+    private void releaseTextFocus() {
+        if (nameInput != null) {
+            nameInput.setFocused(false);
+            host.waypointNameFocusChanged(nameInput.widget(), false);
+        }
+    }
+
     // ---- input --------------------------------------------------------------------------------
 
-    public boolean keyPressed(int keyCode) {
+    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         if (!isOpen()) return false;
+        if (closing) return true;
         if (mode == Mode.EDIT) {
             if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
-                mode = Mode.MANAGER;
-                error = "";
-                editRects = false;
+                backToManager();
             } else if (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) {
                 saveEdit();
             } else if (keyCode == GLFW.GLFW_KEY_TAB) {
-                focus = (focus + 1) % 4;
-            } else if (keyCode == GLFW.GLFW_KEY_BACKSPACE) {
+                applyFocus((focus + 1) % 4);
+            } else if (focus == 0 && nameInput != null) {
+                nameInput.keyPressed(keyCode, scanCode, modifiers);
+                fields[0] = nameInput.getValue();
+            } else if (keyCode == GLFW.GLFW_KEY_BACKSPACE && focus > 0) {
                 String s = fields[focus];
-                if (!s.isEmpty()) {
-                    int cut = s.offsetByCodePoints(s.length(), -1);
-                    fields[focus] = s.substring(0, cut);
-                }
+                if (!s.isEmpty()) fields[focus] = s.substring(0, s.length() - 1);
             }
             return true;
         }
         if (mode == Mode.CONFIRM_DELETE) {
             if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
-                mode = Mode.MANAGER;
-                error = "";
+                backToManager();
             } else if (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) {
                 deleteConfirmed();
             } else if (keyCode == GLFW.GLFW_KEY_DELETE) {
@@ -349,26 +398,31 @@ public final class WaypointUi {
     }
 
     /** Printable code point from MapScreen's charTyped event. */
-    public boolean charTyped(String codePointString) {
-        if (!isOpen() || mode != Mode.EDIT || codePointString == null || codePointString.isEmpty()) return true;
-        int cp = codePointString.codePointAt(0);
-        if (cp < 32 || cp == 127) return true;
+    public boolean charTyped(int cp) {
+        if (!isOpen() || closing) return true;
+        if (mode != Mode.EDIT) return true;
         if (focus == 0) {
-            String cur = fields[0];
-            if (cur.codePointCount(0, cur.length()) < BuiltinWaypoints.MAX_NAME_LENGTH) fields[0] = cur + codePointString;
-        } else {
-            String cur = fields[focus];
-            if (cp >= '0' && cp <= '9') {
-                if (cur.length() < 9) fields[focus] = cur + codePointString;
-            } else if (cp == '-' && cur.isEmpty()) {
-                fields[focus] = "-";
+            if (nameInput != null) {
+                // The real EditBox applies the platform's allowed-character filter and emits the
+                // IME preedit/cursor handling; just keep our string mirror for re-open safety.
+                nameInput.charTyped(cp);
+                fields[0] = nameInput.getValue();
             }
+            return true;
+        }
+        if (cp < 32 || cp == 127) return true;
+        String cur = fields[focus];
+        if (cp >= '0' && cp <= '9') {
+            if (cur.length() < 9) fields[focus] = cur + Character.toString((char) cp);
+        } else if (cp == '-' && cur.isEmpty()) {
+            fields[focus] = "-";
         }
         return true;
     }
 
     public boolean mouseClicked(double mx, double my, int button) {
         if (!isOpen()) return false;
+        if (closing) return true;
         if (button != 0) return true;
         for (int i = buttons.size() - 1; i >= 0; i--) {
             Btn b = buttons.get(i);
@@ -386,7 +440,8 @@ public final class WaypointUi {
         } else if (mode == Mode.EDIT && editRects) {
             for (int i = 0; i < 4; i++) {
                 if (inRect(fieldRect[i], mx, my)) {
-                    focus = i;
+                    if (focus != i) applyFocus(i);
+                    if (i == 0 && nameInput != null) nameInput.mouseClicked(mx, my, button);
                     return true;
                 }
             }
@@ -404,7 +459,7 @@ public final class WaypointUi {
 
     public boolean mouseScrolled(double mx, double my, double scrollY) {
         if (!isOpen()) return false;
-        if (mode == Mode.MANAGER && scrollY != 0) {
+        if (!closing && mode == Mode.MANAGER && scrollY != 0) {
             ensureRows();
             if (mx >= bodyX && mx <= bodyX + bodyW && my >= bodyY && my <= bodyY + bodyH) {
                 scroll = clamp(scroll + (scrollY > 0 ? -1 : 1), 0, maxScroll);
@@ -415,11 +470,12 @@ public final class WaypointUi {
 
     /** Re-read the active book after MapScreen synced it to the current save/dimension. */
     public void onWorldKeyChanged() {
-        if (mode != Mode.CLOSED) close();
+        if (mode != Mode.CLOSED) forceClose();
         rowsDirty = true;
         selected = -1;
         selectedId = null;
         scroll = 0;
+        rows = List.of();
     }
 
     private void handleAction(int action) {
@@ -429,9 +485,7 @@ public final class WaypointUi {
                 if (mode == Mode.MANAGER) {
                     close();
                 } else {
-                    mode = Mode.MANAGER;
-                    error = "";
-                    editRects = false;
+                    backToManager();
                 }
                 break;
             case ACT_ADD:
@@ -472,17 +526,20 @@ public final class WaypointUi {
         }
         error = "";
         mode = Mode.CONFIRM_DELETE;
+        closing = false;
+        contentT = 0f;
     }
 
     private void deleteConfirmed() {
         Row row = selectedRow();
         if (row == null) {
-            mode = Mode.MANAGER;
+            backToManager();
             return;
         }
         if (row.xaero) {
             if (!XaeroWaypoints.deleteWaypoint(row.xwp)) {
                 mode = Mode.MANAGER;
+                contentT = 0f;
                 error = xaeroErrorKey(XaeroWaypoints.lastErrorKey());
                 host.waypointNotify(Component.translatable(error));
                 return;
@@ -490,12 +547,15 @@ public final class WaypointUi {
         } else {
             if (!BuiltinWaypoints.remove(row.builtin.id)) {
                 mode = Mode.MANAGER;
+                contentT = 0f;
                 error = builtinErrorKey(BuiltinWaypoints.lastErrorKey());
                 host.waypointNotify(Component.translatable(error));
                 return;
             }
         }
         mode = Mode.MANAGER;
+        closing = false;
+        contentT = 0f;
         error = "";
         selectedId = null;
         selected = -1;
@@ -511,7 +571,8 @@ public final class WaypointUi {
             error = "voxymap.waypoints.err.coords";
             return;
         }
-        String name = BuiltinWaypoints.sanitizeName(fields[0]);
+        String rawName = nameInput != null ? nameInput.getValue() : fields[0];
+        String name = BuiltinWaypoints.sanitizeName(rawName);
         if (name.isEmpty()) {
             error = "voxymap.waypoints.err.name";
             return;
@@ -541,8 +602,11 @@ public final class WaypointUi {
             }
             selectedId = "b:" + editBuiltinId;
         }
+        releaseTextFocus();
         rowsDirty = true;
         mode = Mode.MANAGER;
+        closing = false;
+        contentT = 0f;
         error = "";
         editRects = false;
         host.waypointInvalidateCache();
@@ -554,7 +618,7 @@ public final class WaypointUi {
         Row row = selectedRow();
         if (row == null || !VoxyMapConfig.TELEPORT_ENABLED.get()) return;
         int x = row.x, y = row.y, z = row.z;
-        close();
+        forceClose();
         host.waypointTeleport(x, y, z);
     }
 
@@ -573,7 +637,7 @@ public final class WaypointUi {
         }
         boolean opened = host.waypointOpenXaeroAddHere();
         if (opened) {
-            close();
+            forceClose();
         } else {
             error = "voxymap.ui.xaeroMissing";
         }
@@ -631,172 +695,193 @@ public final class WaypointUi {
 
     // ---- rendering ----------------------------------------------------------------------------
 
-    public void render(GuiGraphicsExtractor g, Font font, int width, int height, int mouseX, int mouseY) {
+    public void render(GuiGraphicsExtractor g, Font font, int width, int height, int mouseX, int mouseY, float partialTick) {
         if (!isOpen()) return;
+        long nowNs = System.nanoTime();
+        float dt = lastNs == 0L ? 0.016f : Math.min(0.1f, Math.max(0.001f, (nowNs - lastNs) / 1_000_000_000f));
+        lastNs = nowNs;
+        lastDt = dt;
         viewW = width;
         viewH = height;
-        if (mode != Mode.EDIT) ensureRows();
-        layout(font);
-        g.fill(0, 0, width, height, 0xB80A0A0A);
-        if (mode == Mode.CONFIRM_DELETE) {
-            drawConfirm(g, font, mouseX, mouseY);
-            return;
-        }
-        drawPanel(g);
-        if (mode == Mode.EDIT) {
-            drawEditor(g, font, mouseX, mouseY);
+        if (closing) {
+            appearT = Math.max(0f, appearT - dt / 0.18f);
+            if (appearT <= 0f) {
+                forceClose();
+                lastNs = 0L;
+                return;
+            }
         } else {
-            drawManager(g, font, mouseX, mouseY);
+            appearT = Math.min(1f, appearT + dt / 0.25f);
         }
-        for (Btn b : buttons) drawButton(g, font, b, mouseX, mouseY);
+        contentT = Math.min(1f, contentT + dt / 0.22f);
+        float fade = easeOutCubic(appearT);
+        int dy = (int) Math.round((1f - fade) * 8f);
+        if (mode != Mode.EDIT) ensureRows();
+        layout(font, dy);
+        g.fill(0, 0, width, height, VoxymapUi.withAlpha(0x99000000, fade));
+        if (mode == Mode.CONFIRM_DELETE) {
+            drawConfirm(g, font, mouseX, mouseY, fade);
+        } else {
+            VoxymapUi.drawModalPanel(g, pX, pY, pW, pH, fade);
+            if (mode == Mode.EDIT) drawEditor(g, font, mouseX, mouseY, fade, partialTick);
+            else drawManager(g, font, mouseX, mouseY, fade);
+        }
+        for (Btn b : buttons) drawButton(g, font, b, mouseX, mouseY, fade);
     }
 
-    private void layout(Font font) {
+    private void layout(Font font, int dy) {
         buttons.clear();
         editRects = false;
         errorY = -1;
         if (mode == Mode.CONFIRM_DELETE) {
-            pW = Math.min(Math.max(250, viewW - 24), 390);
+            pW = Math.min(Math.max(280, viewW - 24), 370);
             if (pW > viewW - 8) pW = Math.max(170, viewW - 8);
-            pH = Math.min(Math.max(130, viewH - 40), 158);
+            pH = Math.min(Math.max(136, viewH - 40), 156);
             if (pH > viewH - 8) pH = Math.max(120, viewH - 8);
             pX = (viewW - pW) / 2;
-            pY = (viewH - pH) / 2;
-            buttons.add(new Btn(ACT_CLOSE, Component.literal("x"), 14));
-            Btn a = new Btn(ACT_DELETE, tr("voxymap.waypoints.delete"), Math.max(60, font.width(tr("voxymap.waypoints.delete")) + 18));
-            Btn b = new Btn(ACT_CANCEL, tr("voxymap.waypoints.cancel"), Math.max(60, font.width(tr("voxymap.waypoints.cancel")) + 18));
-            int total = a.w + b.w + BTN_GAP;
+            pY = (viewH - pH) / 2 + dy;
+            Btn del = new Btn(ACT_DELETE, tr("voxymap.waypoints.delete"),
+                    Math.min(pW - 24, Math.max(56, font.width(tr("voxymap.waypoints.delete")) + 16)));
+            Btn cancel = new Btn(ACT_CANCEL, tr("voxymap.waypoints.cancel"),
+                    Math.min(pW - 24, Math.max(56, font.width(tr("voxymap.waypoints.cancel")) + 16)));
+            int total = del.w + cancel.w + BTN_GAP + 4;
+            if (total > pW - 16) {
+                del.w = (pW - 16 - BTN_GAP - 4) / 2;
+                cancel.w = del.w;
+                total = del.w + cancel.w + BTN_GAP + 4;
+            }
             int bx = pX + (pW - total) / 2;
             int by = pY + pH - BTN_H - 12;
-            a.x = bx; a.y = by; a.h = BTN_H;
-            b.x = bx + a.w + BTN_GAP; b.y = by; b.h = BTN_H;
-            buttons.get(0).x = pX + pW - 20; buttons.get(0).y = pY + 7; buttons.get(0).h = 14;
-            buttons.add(a);
-            buttons.add(b);
-            return;
-        }
-        pW = Math.min(Math.max(280, viewW - 24), 460);
-        if (pW > viewW - 8) pW = Math.max(180, viewW - 8);
-        pH = Math.min(Math.max(190, viewH - 20), mode == Mode.EDIT ? 246 : 322);
-        if (pH > viewH - 8) pH = Math.max(150, viewH - 8);
-        pX = (viewW - pW) / 2;
-        pY = (viewH - pH) / 2;
-        bodyX = pX + PAD;
-        bodyW = pW - 2 * PAD;
-        bodyY = pY + HEADER_H + 2;
-        Btn close = new Btn(ACT_CLOSE, Component.literal("x"), 14);
-        close.x = pX + pW - 20; close.y = pY + 7; close.h = 14;
-        buttons.add(close);
-        if (mode == Mode.EDIT) {
-            bodyH = pH - HEADER_H - 8;
-            Btn save = new Btn(ACT_SAVE, tr("voxymap.waypoints.save"), Math.max(54, font.width(tr("voxymap.waypoints.save")) + 18));
-            Btn cancel = new Btn(ACT_CANCEL, tr("voxymap.waypoints.cancel"), Math.max(54, font.width(tr("voxymap.waypoints.cancel")) + 18));
-            int total = save.w + cancel.w + BTN_GAP;
-            int bx = bodyX + (bodyW - total) / 2;
-            int by = pY + pH - BTN_H - 8;
-            save.x = bx; save.y = by; save.h = BTN_H;
-            cancel.x = bx + save.w + BTN_GAP; cancel.y = by; cancel.h = BTN_H;
-            buttons.add(save);
+            del.x = bx; del.y = by; del.h = BTN_H;
+            cancel.x = bx + del.w + BTN_GAP + 4; cancel.y = by; cancel.h = BTN_H;
+            buttons.add(del);
             buttons.add(cancel);
             return;
         }
-        // MANAGER footer: primary row + optional secondary row, wrapped if the panel is narrow.
-        List<Btn> specs = new ArrayList<>();
-        specs.add(spec(font, ACT_ADD, "voxymap.waypoints.add"));
-        specs.add(spec(font, ACT_EDIT, "voxymap.waypoints.edit"));
-        specs.add(spec(font, ACT_DELETE, "voxymap.waypoints.delete"));
-        List<List<Btn>> rowsOfButtons = new ArrayList<>();
-        List<Btn> current = new ArrayList<>();
-        int used = 0;
-        for (Btn b : specs) {
-            if (!current.isEmpty() && used + b.w > bodyW) {
-                rowsOfButtons.add(current);
-                current = new ArrayList<>();
-                used = 0;
-            }
-            current.add(b);
-            used += b.w + BTN_GAP;
+        pW = Math.min(Math.max(300, viewW - 24), 460);
+        if (pW > viewW - 8) pW = Math.max(180, viewW - 8);
+        pH = Math.min(Math.max(190, viewH - 20), mode == Mode.EDIT ? 250 : 336);
+        if (pH > viewH - 8) pH = Math.max(150, viewH - 8);
+        pX = (viewW - pW) / 2;
+        pY = (viewH - pH) / 2 + dy;
+        bodyX = pX + PAD;
+        bodyW = pW - 2 * PAD;
+        int headerBottom = pY + HEADER_H;
+        if (mode == Mode.EDIT) {
+            bodyY = headerBottom + 6;
+            bodyH = 0;
+            Btn save = new Btn(ACT_SAVE, tr("voxymap.waypoints.save"),
+                    Math.max(52, font.width(tr("voxymap.waypoints.save")) + 16));
+            Btn cancel = new Btn(ACT_CANCEL, tr("voxymap.waypoints.cancel"),
+                    Math.max(52, font.width(tr("voxymap.waypoints.cancel")) + 16));
+            int by = pY + pH - BTN_H - 8;
+            int sx = pX + pW - PAD - save.w - BTN_GAP - cancel.w;
+            cancel.x = sx; cancel.y = by; cancel.h = BTN_H;
+            save.x = sx + cancel.w + BTN_GAP; save.y = by; save.h = BTN_H;
+            buttons.add(cancel);
+            buttons.add(save);
+            return;
         }
-        if (!current.isEmpty()) rowsOfButtons.add(current);
-
-        List<Btn> secondary = new ArrayList<>();
-        if (VoxyMapConfig.TELEPORT_ENABLED.get()) secondary.add(spec(font, ACT_TELEPORT, "voxymap.waypoints.teleport"));
-        secondary.add(spec(font, ACT_COPY, "voxymap.waypoints.copy"));
-        if (XaeroWaypoints.dialogAvailable()) secondary.add(spec(font, ACT_XAERO_ADD, "voxymap.waypoints.xaeroAdd"));
-        List<Btn> secCur = new ArrayList<>();
-        used = 0;
-        for (Btn b : secondary) {
-            if (!secCur.isEmpty() && used + b.w > bodyW) {
-                rowsOfButtons.add(secCur);
-                secCur = new ArrayList<>();
-                used = 0;
-            }
-            secCur.add(b);
-            used += b.w + BTN_GAP;
+        // Manager: selected-row actions live in a top toolbar directly under the title, the
+        // creation/close actions stay in the config-style bottom bar.
+        boolean hasRow = !rows.isEmpty();
+        List<Btn> actions = new ArrayList<>();
+        actions.add(new Btn(ACT_EDIT, tr("voxymap.waypoints.edit"), btnWidth(font, tr("voxymap.waypoints.edit"))));
+        actions.add(new Btn(ACT_COPY, tr("voxymap.waypoints.copy"), btnWidth(font, tr("voxymap.waypoints.copy"))));
+        if (VoxyMapConfig.TELEPORT_ENABLED.get()) {
+            actions.add(new Btn(ACT_TELEPORT, tr("voxymap.waypoints.teleport"), btnWidth(font, tr("voxymap.waypoints.teleport"))));
         }
-        if (!secCur.isEmpty()) rowsOfButtons.add(secCur);
-        int footerH = rowsOfButtons.size() * (BTN_H + 4) + 2;
-        int footerTop = pY + pH - 6 - rowsOfButtons.size() * (BTN_H + 4) + 2;
-        int ry = footerTop;
-        for (List<Btn> rowB : rowsOfButtons) {
-            int total = 0;
-            for (Btn b : rowB) total += b.w;
-            total += Math.max(0, rowB.size() - 1) * BTN_GAP;
-            int bx = bodyX + Math.max(0, (bodyW - total) / 2);
-            for (Btn b : rowB) {
-                b.x = bx; b.y = ry; b.h = BTN_H;
-                buttons.add(b);
-                bx += b.w + BTN_GAP;
-            }
-            ry += BTN_H + 4;
+        actions.add(new Btn(ACT_DELETE, tr("voxymap.waypoints.delete"), btnWidth(font, tr("voxymap.waypoints.delete"))));
+        for (Btn b : actions) b.enabled = hasRow;
+        int nextY = placeWrapped(actions, headerBottom + 5, bodyX, bodyW, true);
+        Btn add = new Btn(ACT_ADD, tr("voxymap.waypoints.add"), btnWidth(font, tr("voxymap.waypoints.add")));
+        int footerTop = pY + pH - 8 - BTN_H;
+        add.x = bodyX; add.y = footerTop; add.h = BTN_H;
+        buttons.add(add);
+        List<Btn> right = new ArrayList<>();
+        if (XaeroWaypoints.dialogAvailable()) {
+            right.add(new Btn(ACT_XAERO_ADD, tr("voxymap.waypoints.xaeroAdd"), btnWidth(font, tr("voxymap.waypoints.xaeroAdd"))));
         }
-        int errH = error.isEmpty() ? 0 : 14;
-        int bottom = footerTop - (errH > 0 ? errH : 2) - 2;
+        right.add(new Btn(ACT_CLOSE, tr("voxymap.feedback.close"), btnWidth(font, tr("voxymap.feedback.close"))));
+        int totalRight = 0;
+        for (Btn b : right) totalRight += b.w + BTN_GAP;
+        totalRight -= BTN_GAP;
+        int rx = pX + pW - PAD - totalRight;
+        for (Btn b : right) {
+            b.x = rx; b.y = footerTop; b.h = BTN_H;
+            buttons.add(b);
+            rx += b.w + BTN_GAP;
+        }
+        int errH = error.isEmpty() ? 0 : 13;
+        int bottom = footerTop - (errH > 0 ? errH + 2 : 3);
+        bodyY = nextY + 4;
         bodyH = Math.max(ROW_H, bottom - bodyY);
         rowCap = Math.max(1, bodyH / ROW_H);
-        if (errH > 0) errorY = bodyY + bodyH + 2;
+        if (errH > 0) errorY = footerTop - errH;
     }
 
-    private static Btn spec(Font font, int action, String labelKey) {
-        Component label = tr(labelKey);
-        int w = Math.max(42, Math.min(180, font.width(label) + 16));
-        return new Btn(action, label, w);
+    private static int btnWidth(Font font, Component label) {
+        return Math.max(42, font.width(label) + 16);
     }
 
-    private static Component tr(String key) {
-        return Component.translatable(key);
-    }
-
-    private void drawPanel(GuiGraphicsExtractor g) {
-        g.fill(pX, pY, pX + pW, pY + pH, COL_PANEL);
-        g.fill(pX, pY, pX + pW, pY + 1, COL_BORDER);
-        g.fill(pX, pY + pH - 1, pX + pW, pY + pH, COL_BORDER);
-        g.fill(pX, pY, pX + 1, pY + pH, COL_BORDER);
-        g.fill(pX + pW - 1, pY, pX + pW, pY + pH, COL_BORDER);
-    }
-
-    private void drawManager(GuiGraphicsExtractor g, Font font, int mouseX, int mouseY) {
-        Component title = tr("voxymap.waypoints.title");
-        int builtin = 0, xaero = 0;
-        for (Row r : rows) if (r.xaero) xaero++; else builtin++;
-        Component count = Component.translatable("voxymap.waypoints.count", builtin, xaero);
-        g.text(font, title, pX + 10, pY + 9, COL_ACCENT);
-        int countW = font.width(count);
-        if (pX + 16 + font.width(title) + countW + 30 < pX + pW) {
-            g.text(font, count, pX + pW - 28 - countW, pY + 9, COL_DIM);
+    private int placeWrapped(List<Btn> list, int startY, int x0, int maxW, boolean center) {
+        int y = startY;
+        int i = 0;
+        while (i < list.size()) {
+            int total = 0;
+            int j = i;
+            while (j < list.size()) {
+                int add = list.get(j).w + (j > i ? BTN_GAP : 0);
+                if (j > i && total + add > maxW) break;
+                total += add;
+                j++;
+            }
+            int x = center ? x0 + Math.max(0, (maxW - total) / 2) : x0;
+            for (int k = i; k < j; k++) {
+                Btn b = list.get(k);
+                b.x = x; b.y = y; b.h = BTN_H;
+                buttons.add(b);
+                x += b.w + BTN_GAP;
+            }
+            y += BTN_H + 4;
+            i = j;
         }
+        return y;
+    }
+
+    private float hover(String key, boolean hovered) {
+        float cur = hoverMap.getOrDefault(key, 0f);
+        float target = hovered ? 1f : 0f;
+        cur = VoxymapUi.approach(cur, target, lastDt, 14f);
+        hoverMap.put(key, cur);
+        return cur;
+    }
+
+    private static float easeOutCubic(float t) {
+        if (t <= 0f) return 0f;
+        if (t >= 1f) return 1f;
+        float inv = 1f - t;
+        return 1f - inv * inv * inv;
+    }
+
+    private void drawTitle(GuiGraphicsExtractor g, Font font, Component title, float fade) {
+        int tx = pX + (pW - font.width(title)) / 2;
+        g.text(font, title, tx, pY + 9, VoxymapUi.withAlpha(VoxymapUi.COL_ACCENT, fade));
+    }
+
+    private void drawManager(GuiGraphicsExtractor g, Font font, int mouseX, int mouseY, float fade) {
+        drawTitle(g, font, tr("voxymap.waypoints.title"), fade);
         maxScroll = Math.max(0, rows.size() - rowCap);
         scroll = clamp(scroll, 0, maxScroll);
         ensureSelectedVisible();
         if (rows.isEmpty()) {
-            Component empty = tr("voxymap.waypoints.empty");
-            String line = ellipsize(font, empty.getString(), bodyW - 12);
+            String line = ellipsize(font, tr("voxymap.waypoints.empty").getString(), bodyW - 12);
             g.text(font, Component.literal(line), bodyX + (bodyW - font.width(line)) / 2,
-                    bodyY + Math.max(8, bodyH / 2 - 12), COL_DIM);
+                    bodyY + Math.max(12, bodyH / 2 - 12), VoxymapUi.withAlpha(VoxymapUi.COL_DIM, fade));
             if (XaeroWaypoints.installed() && !XaeroWaypoints.available()) {
                 String hint = ellipsize(font, tr("voxymap.waypoints.xaeroUnavailable").getString(), bodyW - 12);
                 g.text(font, Component.literal(hint), bodyX + (bodyW - font.width(hint)) / 2,
-                        bodyY + Math.max(22, bodyH / 2 + 4), COL_XAERO);
+                        bodyY + Math.max(26, bodyH / 2 + 4), VoxymapUi.withAlpha(COL_BADGE_XAERO, fade));
             }
         } else {
             int end = Math.min(rows.size(), scroll + rowCap);
@@ -805,88 +890,96 @@ public final class WaypointUi {
                 int ry = bodyY + (i - scroll) * ROW_H;
                 boolean sel = i == selected;
                 boolean hov = mouseX >= bodyX && mouseX <= bodyX + bodyW && mouseY >= ry && mouseY < ry + ROW_H;
+                float rowT = fade * clampF((contentT - (i - scroll) * 0.025f) / 0.16f);
+                if (rowT <= 0.01f) continue;
+                g.fill(bodyX, ry, bodyX + bodyW, ry + ROW_H, VoxymapUi.withAlpha(0x30101014, rowT));
+                float rh = hover("row:" + row.id, hov);
+                if (rh > 0.01f) {
+                    g.fill(bodyX, ry, bodyX + bodyW, ry + ROW_H, VoxymapUi.withAlpha(VoxymapUi.COL_ROW_HOVER, rowT * rh * 0.8f));
+                }
                 if (sel) {
-                    g.fill(bodyX, ry, bodyX + bodyW, ry + ROW_H, COL_SELECTED);
-                    g.fill(bodyX, ry, bodyX + 2, ry + ROW_H, COL_ACCENT);
-                } else if (hov) {
-                    g.fill(bodyX, ry, bodyX + bodyW, ry + ROW_H, COL_ROW_HOVER);
+                    g.fill(bodyX, ry, bodyX + bodyW, ry + ROW_H, VoxymapUi.withAlpha(VoxymapUi.COL_SELECTED, rowT));
+                    g.fill(bodyX, ry, bodyX + 2, ry + ROW_H, VoxymapUi.withAlpha(VoxymapUi.COL_ACCENT, rowT));
                 }
-                int alpha = row.visible ? 255 : 130;
-                int rgb = row.rgb;
-                int dotX = bodyX + 8, dotY = ry + 8;
-                g.fill(dotX, dotY, dotX + 9, dotY + 9, withAlpha(0xB0000000, alpha / 255f));
-                g.fill(dotX + 1, dotY + 1, dotX + 8, dotY + 8, withAlpha(0xFF000000 | rgb, alpha / 255f));
-                if (row.xaero) {
-                    // extra visual cue on the map-list dot: amber corner ticks around Xaero rows
-                    g.fill(dotX - 1, dotY - 1, dotX, dotY + 10, withAlpha(COL_XAERO, alpha / 255f));
-                    g.fill(dotX + 9, dotY - 1, dotX + 10, dotY + 10, withAlpha(COL_XAERO, alpha / 255f));
-                }
-                String badgeLabel = row.xaero ? tr("voxymap.waypoints.badge.xaero").getString()
-                        : tr("voxymap.waypoints.badge.builtin").getString();
+                if (i > scroll) g.fill(bodyX, ry, bodyX + bodyW, ry + 1, VoxymapUi.withAlpha(0x20FFFFFF, rowT));
+                float itemAlpha = rowT * (row.visible ? 1f : 0.55f);
+                int dotX = bodyX + 9, dotY = ry + (ROW_H - 9) / 2;
+                // Both sources use the exact same clean dot; source is marked by the badge (and
+                // on the map by Xaero's thin amber ring) — no extra side bars on the list icon.
+                g.fill(dotX, dotY, dotX + 9, dotY + 9, VoxymapUi.withAlpha(0xB0000000, itemAlpha));
+                g.fill(dotX + 1, dotY + 1, dotX + 8, dotY + 8, VoxymapUi.withAlpha(0xFF000000 | row.rgb, itemAlpha));
+                String badgeLabel = (row.xaero ? tr("voxymap.waypoints.badge.xaero") : tr("voxymap.waypoints.badge.builtin")).getString();
+                int badgeColor = row.xaero ? COL_BADGE_XAERO : COL_BADGE_BUILTIN;
                 int badgeW = font.width(badgeLabel) + 8;
-                int badgeColor = row.xaero ? COL_XAERO : COL_BUILTIN;
-                int badgeX = bodyX + bodyW - 6 - badgeW;
-                g.fill(badgeX, ry + 4, badgeX + badgeW, ry + 15, withAlpha(badgeColor, 0.18f));
-                g.fill(badgeX, ry + 15, badgeX + badgeW, ry + 16, withAlpha(badgeColor, 0.65f));
-                g.text(font, Component.literal(badgeLabel), badgeX + 4, ry + 6, withAlpha(badgeColor, alpha / 255f));
+                int badgeX = bodyX + bodyW - 5 - badgeW;
+                g.fill(badgeX, ry + 5, badgeX + badgeW, ry + 16, VoxymapUi.withAlpha(badgeColor, rowT * 0.18f));
+                g.fill(badgeX, ry + 16, badgeX + badgeW, ry + 17, VoxymapUi.withAlpha(badgeColor, rowT * 0.65f));
+                g.text(font, Component.literal(badgeLabel), badgeX + 4, ry + 7, VoxymapUi.withAlpha(badgeColor, itemAlpha));
                 int textX = bodyX + 24;
                 int maxNameW = Math.max(20, badgeX - 6 - textX);
                 String name = row.name;
                 if (!row.visible) name = name + " \u00b7 " + tr("voxymap.waypoints.hidden").getString();
-                g.text(font, Component.literal(ellipsize(font, name, maxNameW)), textX, ry + 4,
-                        withAlpha(sel ? 0xFFFFFFFF : COL_TEXT, alpha / 255f));
+                g.text(font, Component.literal(ellipsize(font, name, maxNameW)), textX, ry + 5,
+                        VoxymapUi.withAlpha(sel ? 0xFFFFFFFF : VoxymapUi.COL_TEXT, itemAlpha));
                 String coords = row.x + " " + row.y + " " + row.z;
                 if (!row.set.isEmpty()) coords += " \u00b7 " + row.set;
-                g.text(font, Component.literal(ellipsize(font, coords, bodyW - 28)), textX, ry + 14,
-                        withAlpha(COL_DIM, alpha / 255f));
+                g.text(font, Component.literal(ellipsize(font, coords, bodyW - 30)), textX, ry + 17,
+                        VoxymapUi.withAlpha(VoxymapUi.COL_DIM, itemAlpha));
             }
             if (rows.size() > rowCap && maxScroll > 0) {
-                int trackX = pX + pW - 6;
-                g.fill(trackX, bodyY, trackX + 2, bodyY + bodyH, 0x30FFFFFF);
-                int thumbH = Math.max(12, bodyH * rowCap / rows.size());
+                int trackX = pX + pW - PAD;
+                int thumbH = Math.max(18, bodyH * rowCap / rows.size());
                 int thumbY = bodyY + (bodyH - thumbH) * scroll / maxScroll;
-                g.fill(trackX, thumbY, trackX + 2, thumbY + thumbH, COL_ACCENT);
+                VoxymapUi.drawScrollbar(g, trackX, bodyY, bodyH, thumbH, thumbY, fade);
             }
         }
         if (!error.isEmpty() && errorY >= 0) {
-            String line = ellipsize(font, tr(error).getString(), bodyW);
-            g.text(font, Component.literal(line), bodyX, errorY, COL_ERROR);
+            g.text(font, Component.literal(ellipsize(font, tr(error).getString(), bodyW)), bodyX, errorY,
+                    VoxymapUi.withAlpha(VoxymapUi.COL_WARN, fade));
         }
     }
 
-    private void drawEditor(GuiGraphicsExtractor g, Font font, int mouseX, int mouseY) {
+    private void drawEditor(GuiGraphicsExtractor g, Font font, int mouseX, int mouseY, float fade, float partialTick) {
         String titleKey = editXaero ? "voxymap.waypoints.editXaeroTitle"
                 : (editNew ? "voxymap.waypoints.newTitle" : "voxymap.waypoints.editTitle");
         Component title = tr(titleKey);
-        g.text(font, title, pX + 10, pY + 9, COL_ACCENT);
-        String badgeLabel = (editXaero ? tr("voxymap.waypoints.badge.xaero") : tr("voxymap.waypoints.badge.builtin")).getString();
-        int badgeColor = editXaero ? COL_XAERO : COL_BUILTIN;
-        int badgeW = font.width(badgeLabel) + 8;
-        int titleRight = pX + 16 + font.width(title);
-        int badgeX = Math.min(pX + pW - 28 - badgeW, titleRight + 6);
-        if (badgeX >= titleRight) {
-            g.fill(badgeX, pY + 9, badgeX + badgeW, pY + 20, withAlpha(badgeColor, 0.18f));
-            g.fill(badgeX, pY + 20, badgeX + badgeW, pY + 21, withAlpha(badgeColor, 0.65f));
-            g.text(font, Component.literal(badgeLabel), badgeX + 4, pY + 11, badgeColor);
-        }
+        drawTitle(g, font, title, fade);
+        float contentAlpha = fade * clampF(contentT / 0.16f);
         int y = bodyY + 2;
-        g.text(font, tr("voxymap.waypoints.name"), bodyX, y, COL_DIM);
+        g.text(font, tr("voxymap.waypoints.name"), bodyX, y, VoxymapUi.withAlpha(VoxymapUi.COL_DIM, contentAlpha));
         y += 11;
-        fieldRect[0][0] = bodyX; fieldRect[0][1] = y; fieldRect[0][2] = bodyX + bodyW; fieldRect[0][3] = y + 18;
-        drawField(g, font, fieldRect[0], fields[0], focus == 0);
-        y += 26;
+        int nameBoxH = 22;
+        fieldRect[0][0] = bodyX; fieldRect[0][1] = y; fieldRect[0][2] = bodyX + bodyW; fieldRect[0][3] = y + nameBoxH;
+        VoxymapUi.drawFieldBox(g, bodyX, y, bodyW, nameBoxH, contentAlpha, focus == 0);
+        WaypointTextField ni = ensureNameInput();
+        ni.setBounds(bodyX + 4, y + 3, Math.max(20, bodyW - 8), 16);
+        if (focus == 0) {
+            // Like the feedback dialog: window focus loss can clear the screen focus; reclaim it
+            // while the name field owns the editor focus so IME composition stays attached.
+            if (!ni.isFocused()) ni.setFocused(true);
+            host.waypointNameFocusChanged(ni.widget(), true);
+        }
+        ni.render(g, mouseX, mouseY, partialTick);
+        y += nameBoxH + 8;
+
         int gap = 6;
         int cw = Math.max(30, (bodyW - gap * 2) / 3);
         String[] axis = {"X", "Y", "Z"};
         for (int i = 0; i < 3; i++) {
             int bx = bodyX + i * (cw + gap);
-            g.text(font, Component.literal(axis[i]), bx, y, COL_DIM);
-            fieldRect[i + 1][0] = bx; fieldRect[i + 1][1] = y + 10;
-            fieldRect[i + 1][2] = bx + cw; fieldRect[i + 1][3] = y + 28;
-            drawField(g, font, fieldRect[i + 1], fields[i + 1], focus == i + 1);
+            g.text(font, Component.literal(axis[i]), bx, y, VoxymapUi.withAlpha(VoxymapUi.COL_DIM, contentAlpha));
+            int by = y + 10;
+            fieldRect[i + 1][0] = bx; fieldRect[i + 1][1] = by;
+            fieldRect[i + 1][2] = bx + cw; fieldRect[i + 1][3] = by + 20;
+            VoxymapUi.drawFieldBox(g, bx, by, cw, 20, contentAlpha, focus == i + 1);
+            String shown = fields[i + 1] == null ? "" : fields[i + 1];
+            if (focus == i + 1) shown += "_";
+            while (font.width(shown) > Math.max(4, cw - 10) && shown.length() > 1) shown = shown.substring(1);
+            g.text(font, Component.literal(shown), bx + 5, by + (20 - font.lineHeight) / 2 + 1,
+                    VoxymapUi.withAlpha(VoxymapUi.COL_TEXT, contentAlpha));
         }
-        y += 36;
-        g.text(font, tr("voxymap.waypoints.color"), bodyX, y, COL_DIM);
+        y += 38;
+        g.text(font, tr("voxymap.waypoints.color"), bodyX, y, VoxymapUi.withAlpha(VoxymapUi.COL_DIM, contentAlpha));
         y += 11;
         int swatchStep = Math.min(18, Math.max(1, (bodyW - 4) / BuiltinWaypoints.PALETTE.length));
         int swatchSize = Math.max(6, Math.min(15, swatchStep - 2));
@@ -894,74 +987,65 @@ public final class WaypointUi {
             int bx = bodyX + i * swatchStep;
             colorRect[i][0] = bx; colorRect[i][1] = y;
             colorRect[i][2] = bx + swatchSize; colorRect[i][3] = y + swatchSize;
-            boolean sel = BuiltinWaypoints.PALETTE[i] == editColor;
-            g.fill(bx, y, bx + swatchSize, y + swatchSize, sel ? 0xFFFFFFFF : COL_BORDER);
-            g.fill(bx + 1, y + 1, bx + swatchSize - 1, y + swatchSize - 1, 0xFF000000 | BuiltinWaypoints.PALETTE[i]);
-            if (sel) g.fill(bx + swatchSize, y, bx + swatchSize + 1, y + swatchSize, COL_ACCENT);
+            boolean selColor = BuiltinWaypoints.PALETTE[i] == editColor;
+            float sh = hover("sw:" + i, mouseX >= bx && mouseX <= bx + swatchSize && mouseY >= y && mouseY <= y + swatchSize);
+            g.fill(bx, y, bx + swatchSize, y + swatchSize,
+                    VoxymapUi.withAlpha(selColor ? 0xFFFFFFFF : VoxymapUi.lerpColor(VoxymapUi.COL_BORDER, 0xFFFFFFFF, sh * 0.5f), contentAlpha));
+            g.fill(bx + 1, y + 1, bx + swatchSize - 1, y + swatchSize - 1,
+                    VoxymapUi.withAlpha(0xFF000000 | BuiltinWaypoints.PALETTE[i], contentAlpha));
+            if (selColor) g.fill(bx + swatchSize, y, bx + swatchSize + 1, y + swatchSize,
+                    VoxymapUi.withAlpha(VoxymapUi.COL_ACCENT, contentAlpha));
         }
         y += 24;
-        visibleRect[0] = bodyX; visibleRect[1] = y; visibleRect[2] = bodyX + 12; visibleRect[3] = y + 12;
-        g.fill(bodyX, y, bodyX + 12, y + 12, COL_FIELD);
-        g.fill(bodyX, y, bodyX + 12, y + 1, COL_BORDER);
-        g.fill(bodyX, y + 11, bodyX + 12, y + 12, COL_BORDER);
-        g.fill(bodyX, y, bodyX + 1, y + 12, COL_BORDER);
-        g.fill(bodyX + 11, y, bodyX + 12, y + 12, COL_BORDER);
-        if (editVisible) g.fill(bodyX + 3, y + 3, bodyX + 9, y + 9, COL_ACCENT);
-        g.text(font, tr("voxymap.waypoints.visible"), bodyX + 18, y + 2, COL_TEXT);
+        visibleRect[0] = bodyX; visibleRect[1] = y; visibleRect[2] = bodyX + 16 + font.width(tr("voxymap.waypoints.visible")); visibleRect[3] = y + 12;
+        VoxymapUi.drawCheckbox(g, font, bodyX, y, editVisible, tr("voxymap.waypoints.visible"), contentAlpha);
         if (editXaero) {
             g.text(font, Component.literal(ellipsize(font, tr("voxymap.waypoints.xaeroNote").getString(), bodyW)),
-                    bodyX, y + 18, COL_DIM);
+                    bodyX, y + 18, VoxymapUi.withAlpha(VoxymapUi.COL_DIM, contentAlpha));
         }
         editRects = true;
         if (!error.isEmpty()) {
             g.text(font, Component.literal(ellipsize(font, tr(error).getString(), bodyW)),
-                    bodyX, pY + pH - BTN_H - 8 - 14, COL_ERROR);
+                    bodyX, pY + pH - BTN_H - 8 - 14, VoxymapUi.withAlpha(VoxymapUi.COL_WARN, fade));
         }
     }
 
-    private void drawConfirm(GuiGraphicsExtractor g, Font font, int mouseX, int mouseY) {
-        drawPanel(g);
-        g.text(font, tr("voxymap.waypoints.deleteTitle"), pX + 10, pY + 9, COL_ERROR);
+    private void drawConfirm(GuiGraphicsExtractor g, Font font, int mouseX, int mouseY, float fade) {
+        VoxymapUi.drawDialogPanel(g, pX, pY, pW, pH, fade);
+        Component title = tr("voxymap.waypoints.deleteTitle");
+        g.centeredText(font, title, pX + pW / 2, pY + 10, VoxymapUi.withAlpha(VoxymapUi.COL_WARN, fade));
         Row row = selectedRow();
         String name = row == null ? "" : row.name;
         String key = row != null && row.xaero ? "voxymap.waypoints.deleteConfirmXaero" : "voxymap.waypoints.deleteConfirm";
         String msg = Component.translatable(key, name).getString();
         List<String> lines = wrap(font, msg, pW - 28, 3);
-        int y = pY + 34;
+        int ty = pY + 10 + font.lineHeight + 8;
         for (String line : lines) {
-            g.text(font, Component.literal(line), pX + 14, y, COL_TEXT);
-            y += 11;
+            g.centeredText(font, Component.literal(line), pX + pW / 2, ty, VoxymapUi.withAlpha(VoxymapUi.COL_TEXT, fade));
+            ty += font.lineHeight + 1;
         }
     }
 
-    private void drawField(GuiGraphicsExtractor g, Font font, int[] r, String text, boolean focused) {
-        int x = r[0], y = r[1], x1 = r[2], y1 = r[3];
-        g.fill(x, y, x1, y1, COL_FIELD);
-        int border = focused ? COL_ACCENT : COL_BORDER;
-        g.fill(x, y, x1, y + 1, border);
-        g.fill(x, y1 - 1, x1, y1, border);
-        g.fill(x, y, x + 1, y1, border);
-        g.fill(x1 - 1, y, x1, y1, border);
-        String shown = text == null ? "" : text;
-        if (focused) shown += "_";
-        int maxW = Math.max(4, x1 - x - 8);
-        while (font.width(shown) > maxW && shown.length() > 1) shown = shown.substring(1);
-        g.enableScissor(x + 2, y + 1, x1 - 2, y1 - 1);
-        g.text(font, Component.literal(shown), x + 4, y + (y1 - y - font.lineHeight) / 2 + 1, COL_TEXT);
-        g.disableScissor();
-    }
-
-    private void drawButton(GuiGraphicsExtractor g, Font font, Btn b, int mouseX, int mouseY) {
-        boolean hover = b.enabled && mouseX >= b.x && mouseX <= b.x + b.w && mouseY >= b.y && mouseY <= b.y + b.h;
-        g.fill(b.x, b.y, b.x + b.w, b.y + b.h, hover ? 0xFF2A3A50 : 0xFF1E2834);
-        g.fill(b.x, b.y, b.x + b.w, b.y + 1, hover ? COL_ACCENT : COL_BORDER);
-        int tw = font.width(b.label);
-        int tx = b.x + Math.max(2, (b.w - tw) / 2);
-        int ty = b.y + (b.h - font.lineHeight) / 2 + 1;
-        g.text(font, b.label, tx, ty, b.enabled ? (hover ? 0xFFFFFFFF : COL_TEXT) : COL_DIM);
+    private void drawButton(GuiGraphicsExtractor g, Font font, Btn b, int mouseX, int mouseY, float fade) {
+        boolean hov = b.enabled && mouseX >= b.x && mouseX <= b.x + b.w && mouseY >= b.y && mouseY <= b.y + b.h;
+        float bh = hover("btn:" + b.action, hov);
+        if (mode == Mode.CONFIRM_DELETE) {
+            int accent = b.action == ACT_DELETE ? VoxymapUi.COL_WARN : VoxymapUi.COL_ACCENT;
+            VoxymapUi.drawDialogButton(g, font, b.x, b.y, b.w, b.h, b.label, accent, bh, fade);
+        } else if (b.action == ACT_ADD || b.action == ACT_CLOSE || b.action == ACT_XAERO_ADD) {
+            VoxymapUi.drawBottomButton(g, font, b.x, b.y, b.w, b.label, bh, fade, b.enabled);
+        } else {
+            int accent = b.action == ACT_SAVE ? VoxymapUi.COL_ACCENT : VoxymapUi.COL_BORDER;
+            if (b.action == ACT_DELETE && mode == Mode.MANAGER) accent = VoxymapUi.COL_WARN;
+            VoxymapUi.drawSmallButton(g, font, b.x, b.y, b.w, b.h, b.label, accent, bh, fade, b.enabled);
+        }
     }
 
     // ---- small pure helpers -------------------------------------------------------------------
+
+    private static Component tr(String key) {
+        return Component.translatable(key);
+    }
 
     private static boolean inRect(int[] r, double mx, double my) {
         return r != null && r.length >= 4 && r[2] > r[0] && mx >= r[0] && mx <= r[2] && my >= r[1] && my <= r[3];
@@ -971,9 +1055,8 @@ public final class WaypointUi {
         return v < min ? min : (v > max ? max : v);
     }
 
-    private static int withAlpha(int color, float alpha) {
-        int a = Math.max(0, Math.min(255, Math.round(((color >>> 24) & 0xFF) * alpha)));
-        return (a << 24) | (color & 0xFFFFFF);
+    private static float clampF(float v) {
+        return v < 0f ? 0f : (v > 1f ? 1f : v);
     }
 
     private static String ellipsize(Font font, String text, int maxW) {
