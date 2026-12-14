@@ -949,15 +949,17 @@ public final class WaypointUi {
                 }
                 if (sel) {
                     g.fill(bodyX, ry, bodyX + bodyW, ry + rh, VoxymapUi.withAlpha(VoxymapUi.COL_SELECTED, rowT));
-                    // Xaero rows use the amber selection edge; built-in rows keep the blue accent.
-                    int stripe = row.xaero ? COL_BADGE_XAERO : VoxymapUi.COL_ACCENT;
-                    g.fill(bodyX, ry, bodyX + 2, ry + rh, VoxymapUi.withAlpha(stripe, rowT));
+                    g.fill(bodyX, ry, bodyX + 2, ry + rh, VoxymapUi.withAlpha(VoxymapUi.COL_ACCENT, rowT));
                 }
                 if (i > scroll) g.fill(bodyX, ry, bodyX + bodyW, ry + 1, VoxymapUi.withAlpha(0x20FFFFFF, rowT));
                 float itemAlpha = rowT * (row.visible ? 1f : 0.55f);
                 int dotX = bodyX + 9, dotY = ry + (ROW_H - 9) / 2;
-                // Both sources use the exact same clean dot; source is marked by the badge (and
-                // on the map by Xaero's thin amber ring) — no extra side bars on the list icon.
+                // Both sources use the same dark halo + colour core. Xaero entries additionally
+                // get the 1 px amber outline around the whole dot (matching the map's Xaero ring);
+                // built-in entries stay unoutlined. The selection stripe above is always blue.
+                if (row.xaero) {
+                    g.fill(dotX - 1, dotY - 1, dotX + 10, dotY + 10, VoxymapUi.withAlpha(COL_BADGE_XAERO, itemAlpha));
+                }
                 g.fill(dotX, dotY, dotX + 9, dotY + 9, VoxymapUi.withAlpha(0xB0000000, itemAlpha));
                 g.fill(dotX + 1, dotY + 1, dotX + 8, dotY + 8, VoxymapUi.withAlpha(0xFF000000 | row.rgb, itemAlpha));
                 String badgeLabel = (row.xaero ? tr("voxymap.waypoints.badge.xaero") : tr("voxymap.waypoints.badge.builtin")).getString();
