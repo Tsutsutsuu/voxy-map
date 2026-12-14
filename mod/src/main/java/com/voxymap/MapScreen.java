@@ -1689,13 +1689,13 @@ public class MapScreen extends Screen implements WaypointUi.Host {
         float e = iconTipT * iconTipT * (3f - 2f * iconTipT);
         int bw = font.width(iconTipText) + 12;
         int bh = 16;
-        int tx = mouseX + 10;
-        int ty = mouseY - bh - 8;
-        if (tx + bw > width - 4) tx = mouseX - bw - 10;
+        int tx = mouseX + 6;
+        int ty = mouseY - bh - 3;
+        if (tx + bw > width - 4) tx = mouseX - bw - 6;
         if (ty < 4) ty = mouseY + 14;
-        ty += Math.round((1f - e) * 3f);
+        ty += Math.round((1f - e) * 2f);
         g.fill(tx, ty, tx + bw, ty + bh, withAlpha(VoxymapUi.PANEL_FLOATING, e));
-        g.fill(tx, ty, tx + bw, ty + 1, withAlpha(VoxymapUi.ACCENT, e));
+        g.fill(tx, ty, tx + bw, ty + 1, withAlpha(VoxymapUi.BORDER_REST, e));
         g.fill(tx, ty + bh - 1, tx + bw, ty + bh, withAlpha(VoxymapUi.BORDER_REST, e));
         g.fill(tx, ty, tx + 1, ty + bh, withAlpha(VoxymapUi.BORDER_REST, e));
         g.fill(tx + bw - 1, ty, tx + bw, ty + bh, withAlpha(VoxymapUi.BORDER_REST, e));
