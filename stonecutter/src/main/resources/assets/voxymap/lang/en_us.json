@@ -313,5 +313,7 @@
   "voxymap.config.desc.voxyWaypointsInWorld": "Render built-in waypoints in the world through Xaero's in-world waypoint renderer. Requires Xaero's Minimap; read-only. Hidden waypoints stay hidden.",
   "voxymap.waypoints.builtinOn": "Built-in: ON",
   "voxymap.waypoints.builtinOff": "Built-in: OFF",
-  "voxymap.waypoints.show": "Show waypoints"
+  "voxymap.waypoints.show": "Show waypoints",
+  "voxymap.config.iconButtons": "Use icon buttons",
+  "voxymap.config.desc.iconButtons": "Replace the six supported map button labels with compact icons; hover an icon to see its text."
 }

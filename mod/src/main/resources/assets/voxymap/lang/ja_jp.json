@@ -313,5 +313,7 @@
   "voxymap.config.desc.voxyWaypointsInWorld": "Xaero のワールドウェイポイント描画で組み込みウェイポイントを表示します。Xaero's Minimap が必要です（読み取り専用）。非表示のポイントは表示されません。",
   "voxymap.waypoints.builtinOn": "組込: 表示",
   "voxymap.waypoints.builtinOff": "組込: 非表示",
-  "voxymap.waypoints.show": "ウェイポイントを表示"
+  "voxymap.waypoints.show": "ウェイポイントを表示",
+  "voxymap.config.iconButtons": "ボタンをアイコン表示",
+  "voxymap.config.desc.iconButtons": "対応する6つのマップボタンの文字をコンパクトなアイコンに置き換えます。ホバーで元の文字を表示します。"
 }

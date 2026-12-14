@@ -142,6 +142,10 @@ public class MapScreen extends Screen implements WaypointUi.Host {
     private static final float ZOOM_EASE_PER_SECOND = 16f;
     private boolean styleMenuOpen;
     private float configPressT;
+    private float iconTipT;
+    private String iconTipKey;
+    private String iconTipText;
+    private static final int ICON_BTN_W = 28;
     private float openT = 1f;
     private boolean closing;
     private float closeT;
@@ -1089,12 +1093,16 @@ public class MapScreen extends Screen implements WaypointUi.Host {
 
     // ---- shared layout/text helpers (drawing and label culling must agree) ----
 
+    private boolean iconButtons() {
+        return VoxyMapConfig.ICON_BUTTONS.get();
+    }
+
     private int configWidth() {
-        return font.width(Component.translatable("voxymap.ui.config")) + 12;
+        return iconButtons() ? ICON_BTN_W : font.width(Component.translatable("voxymap.ui.config")) + 12;
     }
 
     private int biomesWidth() {
-        return font.width(Component.translatable("voxymap.ui.biomes")) + 12;
+        return iconButtons() ? ICON_BTN_W : font.width(Component.translatable("voxymap.ui.biomes")) + 12;
     }
 
     private int distanceWidth() {
@@ -1102,7 +1110,15 @@ public class MapScreen extends Screen implements WaypointUi.Host {
     }
 
     private int contoursWidth() {
-        return font.width(Component.translatable("voxymap.ui.contours")) + 12;
+        return iconButtons() ? ICON_BTN_W : font.width(Component.translatable("voxymap.ui.contours")) + 12;
+    }
+
+    private int waypointsWidth() {
+        return iconButtons() ? ICON_BTN_W : font.width(Component.translatable("voxymap.ui.waypoints")) + 12;
+    }
+
+    private int refreshWidth() {
+        return iconButtons() ? ICON_BTN_W : font.width(refreshComponent()) + 12;
     }
 
     private int styleSelWidth() {
@@ -1473,6 +1489,9 @@ public class MapScreen extends Screen implements WaypointUi.Host {
     private void drawButtons(GuiGraphicsExtractor g, MapData data, int mouseX, int mouseY) {
         // while map data / colours are being rebuilt most controls are inert: paint them disabled
         boolean busy = data.isLoading() || data.isStyleChanging();
+        boolean icons = iconButtons();
+        String iconTipKey = null;
+        String iconTipText = null;
         // map scale slider (top-right, above the palette dropdown)
         boolean scaleEnabled = !data.isLoading();
         Component scaleLabel = Component.translatable("voxymap.ui.mapScale");
@@ -1529,7 +1548,6 @@ public class MapScreen extends Screen implements WaypointUi.Host {
             }
             int menuX = width - 8 - menuW;
             int menuY = selY + 24;
-            // the panel fades in together with its rows so the open does not pop
             g.fill(menuX, menuY, menuX + menuW, menuY + MapStyles.NAMES.length * rowH + 4,
                     withAlpha(VoxymapUi.PANEL_FLOATING, Math.min(1f, styleMenuT * 1.35f)));
             g.fill(menuX, menuY, menuX + menuW, menuY + 1,
@@ -1555,57 +1573,134 @@ public class MapScreen extends Screen implements WaypointUi.Host {
             }
         }
 
-        // bottom-left overlay toggles, top to bottom: track, distance, biomes, contours
+        // bottom-left overlay toggles, top to bottom: waypoints, track, distance, biomes, contours
         boolean biomesOn = data.isBiomeOverlay();
         boolean distanceOn = data.isRenderDistanceOverlay();
         boolean contoursOn = data.isContourEffective();
         int bx = 8;
         int by = height - 30;
         Component coText = Component.translatable("voxymap.ui.contours");
-        int cow = font.width(coText) + 12;
-        drawToggle(g, "contours", bx, by, cow, coText, contoursOn,
-                mouseX >= bx && mouseX <= bx + cow && mouseY >= by && mouseY <= by + 20, !busy);
+        int cow = contoursWidth();
+        boolean coHover = mouseX >= bx && mouseX <= bx + cow && mouseY >= by && mouseY <= by + 20;
+        if (icons) {
+            if (coHover) { iconTipKey = "tip:contours"; iconTipText = coText.getString(); }
+            VoxymapUi.drawFloatingIconButton(g, bx, by, cow, VoxymapIcons.Icon.CONTOURS,
+                    busy ? 0f : hoverAmount("contours", coHover), 1f, !busy, contoursOn);
+        } else {
+            drawToggle(g, "contours", bx, by, cow, coText, contoursOn, coHover, !busy);
+        }
         Component biomeText = Component.translatable("voxymap.ui.biomes");
-        int bw = font.width(biomeText) + 12;
+        int bw = biomesWidth();
         int biomeY = by - 24;
-        drawToggle(g, "biomes", bx, biomeY, bw, biomeText, biomesOn,
-                mouseX >= bx && mouseX <= bx + bw && mouseY >= biomeY && mouseY <= biomeY + 20, !busy);
+        boolean bioHover = mouseX >= bx && mouseX <= bx + bw && mouseY >= biomeY && mouseY <= biomeY + 20;
+        if (icons) {
+            if (bioHover) { iconTipKey = "tip:biomes"; iconTipText = biomeText.getString(); }
+            VoxymapUi.drawFloatingIconButton(g, bx, biomeY, bw, VoxymapIcons.Icon.BIOMES,
+                    busy ? 0f : hoverAmount("biomes", bioHover), 1f, !busy, biomesOn);
+        } else {
+            drawToggle(g, "biomes", bx, biomeY, bw, biomeText, biomesOn, bioHover, !busy);
+        }
         Component rdText = Component.translatable("voxymap.ui.renderDistance");
-        int rdw = font.width(rdText) + 12;
+        int rdw = distanceWidth();
         int rdY = by - 48;
         drawToggle(g, "distance", bx, rdY, rdw, rdText, distanceOn,
                 mouseX >= bx && mouseX <= bx + rdw && mouseY >= rdY && mouseY <= rdY + 20, !busy);
         // track overlay toggle (session state: switching it off clears the path)
-        Component trackText = Component.translatable("voxymap.ui.track");
-        int tw = font.width(trackText) + 12;
-        int ty3 = by - 72;
-        drawToggle(g, "track", bx, ty3, tw, trackText, TrackOverlay.enabled(),
-                mouseX >= bx && mouseX <= bx + tw && mouseY >= ty3 && mouseY <= ty3 + 20, !busy);
+        Component trText = Component.translatable("voxymap.ui.track");
+        int trw = trackWidth();
+        int trY = by - 72;
+        boolean trackHover = mouseX >= bx && mouseX <= bx + trw && mouseY >= trY && mouseY <= trY + 20;
+        if (icons) {
+            if (trackHover) { iconTipKey = "tip:track"; iconTipText = trText.getString(); }
+            VoxymapUi.drawFloatingIconButton(g, bx, trY, trw, VoxymapIcons.Icon.TRACK,
+                    busy ? 0f : hoverAmount("track", trackHover), 1f, !busy, TrackOverlay.enabled());
+        } else {
+            drawToggle(g, "track", bx, trY, trw, trText, TrackOverlay.enabled(), trackHover, !busy);
+        }
         // Waypoints: opens the built-in + Xaero manager (not a toggle; no new key binding).
         Component wpText = Component.translatable("voxymap.ui.waypoints");
-        int wpw = font.width(wpText) + 12;
-        int wpY = ty3 - 24;
-        drawButton(g, bx, wpY, wpw, wpText,
-                hoverAmount("waypoints", mouseX >= bx && mouseX <= bx + wpw && mouseY >= wpY && mouseY <= wpY + 20),
-                true);
+        int wpw = waypointsWidth();
+        int wpY = trY - 24;
+        boolean wpHover = mouseX >= bx && mouseX <= bx + wpw && mouseY >= wpY && mouseY <= wpY + 20;
+        if (icons) {
+            if (wpHover) { iconTipKey = "tip:waypoints"; iconTipText = wpText.getString(); }
+            VoxymapUi.drawFloatingIconButton(g, bx, wpY, wpw, VoxymapIcons.Icon.WAYPOINTS,
+                    hoverAmount("waypoints", wpHover), 1f, true, false);
+        } else {
+            drawButton(g, bx, wpY, wpw, wpText, hoverAmount("waypoints", wpHover), true);
+        }
 
         // refresh button bottom-right
         boolean refreshing = data.isLoading();
-        Component refresh = refreshing
-                ? Component.translatable("voxymap.ui.refreshing")
-                : Component.translatable("voxymap.ui.refresh");
-        int rw = font.width(refresh) + 12;
+        Component refresh = refreshComponent();
+        int rw = refreshWidth();
         int rx = width - 8 - rw;
-        drawButton(g, rx, height - 30, rw, refresh,
-                hoverAmount("refresh", mouseX >= rx && mouseX <= width - 8 && mouseY >= height - 30 && mouseY <= height - 10),
-                !refreshing);
+        boolean refreshHover = mouseX >= rx && mouseX <= width - 8 && mouseY >= height - 30 && mouseY <= height - 10;
+        if (icons) {
+            if (refreshHover) { iconTipKey = "tip:refresh"; iconTipText = refresh.getString(); }
+            VoxymapUi.drawFloatingIconButton(g, rx, height - 30, rw, VoxymapIcons.Icon.REFRESH,
+                    refreshing ? 0f : hoverAmount("refresh", refreshHover), 1f, !refreshing, false);
+        } else {
+            drawButton(g, rx, height - 30, rw, refresh, hoverAmount("refresh", refreshHover), !refreshing);
+        }
 
         // config button top-left
         Component cfg = Component.translatable("voxymap.ui.config");
-        int cw = font.width(cfg) + 12;
-        drawButton(g, 8, 8, cw, cfg,
-                hoverAmount("config", mouseX >= 8 && mouseX <= 8 + cw && mouseY >= 8 && mouseY <= 28),
-                true);
+        int cw = configWidth();
+        boolean cfgHover = mouseX >= 8 && mouseX <= 8 + cw && mouseY >= 8 && mouseY <= 28;
+        if (icons) {
+            if (cfgHover) { iconTipKey = "tip:config"; iconTipText = cfg.getString(); }
+            VoxymapUi.drawFloatingIconButton(g, 8, 8, cw, VoxymapIcons.Icon.CONFIG,
+                    hoverAmount("config", cfgHover), 1f, true, false);
+        } else {
+            drawButton(g, 8, 8, cw, cfg, hoverAmount("config", cfgHover), true);
+        }
+        boolean menusBlockTip = menuOpen || styleMenuOpen || styleMenuT > 0.02f;
+        drawIconTooltip(g, mouseX, mouseY, menusBlockTip ? null : iconTipKey, iconTipText);
+    }
+
+    /** Animated hover tooltip for compact icon buttons (fade + 3 px slide, open 120 ms / close 90 ms). */
+    private void drawIconTooltip(GuiGraphicsExtractor g, int mouseX, int mouseY, String key, String text) {
+        if (!iconButtons()) {
+            iconTipT = 0f;
+            iconTipKey = null;
+            return;
+        }
+        float dt = Math.max(0.001f, Math.min(0.1f, frameDt));
+        if (key != null) {
+            if (!key.equals(iconTipKey)) {
+                iconTipKey = key;
+                iconTipT = 0f;
+            }
+            iconTipText = text;
+            iconTipT = Math.min(1f, iconTipT + dt / 0.12f);
+        } else {
+            if (iconTipT <= 0f) {
+                iconTipKey = null;
+                return;
+            }
+            iconTipT = Math.max(0f, iconTipT - dt / 0.09f);
+            if (iconTipT <= 0f) {
+                iconTipKey = null;
+                return;
+            }
+        }
+        if (iconTipKey == null || iconTipText == null || iconTipText.isEmpty()) return;
+        float e = iconTipT * iconTipT * (3f - 2f * iconTipT);
+        int bw = font.width(iconTipText) + 12;
+        int bh = 16;
+        int tx = mouseX + 10;
+        int ty = mouseY - bh - 8;
+        if (tx + bw > width - 4) tx = mouseX - bw - 10;
+        if (ty < 4) ty = mouseY + 14;
+        ty += Math.round((1f - e) * 3f);
+        g.fill(tx, ty, tx + bw, ty + bh, withAlpha(VoxymapUi.PANEL_FLOATING, e));
+        g.fill(tx, ty, tx + bw, ty + 1, withAlpha(VoxymapUi.ACCENT, e));
+        g.fill(tx, ty + bh - 1, tx + bw, ty + bh, withAlpha(VoxymapUi.BORDER_REST, e));
+        g.fill(tx, ty, tx + 1, ty + bh, withAlpha(VoxymapUi.BORDER_REST, e));
+        g.fill(tx + bw - 1, ty, tx + bw, ty + bh, withAlpha(VoxymapUi.BORDER_REST, e));
+        g.text(font, Component.literal(iconTipText), tx + 6, ty + (bh - font.lineHeight) / 2 + 1,
+                withAlpha(VoxymapUi.TEXT_STRONG, e));
     }
 
     private void drawRenderDistanceBox(GuiGraphicsExtractor g) {
@@ -1938,11 +2033,10 @@ public class MapScreen extends Screen implements WaypointUi.Host {
         // track overlay toggle (top of the stack)
         labelBlockers.add(new int[]{6, height - 104, 8 + trackWidth() + 2, height - 80});
         // waypoint manager button (top of the stack after 0.6.5)
-        int wpw = font.width(Component.translatable("voxymap.ui.waypoints")) + 12;
+        int wpw = waypointsWidth();
         labelBlockers.add(new int[]{6, height - 128, 8 + wpw + 2, height - 104});
         // refresh (bottom-right)
-        Component refresh = refreshComponent();
-        int rw = font.width(refresh) + 12;
+        int rw = refreshWidth();
         labelBlockers.add(new int[]{width - 8 - rw - 2, height - 32, width - 6, height - 8});
         // right-click menu
         if (contextMenuT > 0.02f) {
@@ -2691,7 +2785,7 @@ public class MapScreen extends Screen implements WaypointUi.Host {
     }
 
     private int trackWidth() {
-        return font.width(Component.translatable("voxymap.ui.track")) + 12;
+        return iconButtons() ? ICON_BTN_W : font.width(Component.translatable("voxymap.ui.track")) + 12;
     }
 
     /** Opens Xaero's own add-waypoint dialog with this menu position pre-filled. */
@@ -2892,7 +2986,7 @@ public class MapScreen extends Screen implements WaypointUi.Host {
         int bx = 8;
         int by = height - 30;
         Component coText = Component.translatable("voxymap.ui.contours");
-        int cow = font.width(coText) + 12;
+        int cow = contoursWidth();
         if (button == 0 && mx >= bx && mx <= bx + cow && my >= by && my <= by + 20) {
             if (!data.isLoading() && !data.isStyleChanging()) {
                 if (view3d && VoxyMapConfig.AUTO_HIDE_CONTOURS_3D.get()) {
@@ -2905,7 +2999,7 @@ public class MapScreen extends Screen implements WaypointUi.Host {
             return true;
         }
         Component biomeText = Component.translatable("voxymap.ui.biomes");
-        int bw = font.width(biomeText) + 12;
+        int bw = biomesWidth();
         int biomeY = by - 24;
         if (button == 0 && mx >= bx && mx <= bx + bw && my >= biomeY && my <= biomeY + 20) {
             if (!data.isLoading() && !data.isStyleChanging()) {
@@ -2939,10 +3033,7 @@ public class MapScreen extends Screen implements WaypointUi.Host {
             waypointUi.openManager();
             return true;
         }
-        Component refresh = data.isLoading()
-                ? Component.translatable("voxymap.ui.refreshing")
-                : Component.translatable("voxymap.ui.refresh");
-        int rw = font.width(refresh) + 12;
+        int rw = refreshWidth();
         int rx = width - 8 - rw;
         if (button == 0 && mx >= rx && mx <= width - 8 && my >= height - 30 && my <= height - 10) {
             if (!data.isLoading()) {
@@ -2950,8 +3041,7 @@ public class MapScreen extends Screen implements WaypointUi.Host {
             }
             return true;
         }
-        Component cfg = Component.translatable("voxymap.ui.config");
-        int cw = font.width(cfg) + 12;
+        int cw = configWidth();
         if (button == 0 && mx >= 8 && mx <= 8 + cw && my >= 8 && my <= 28) {
             configPressT = 1f;
             openConfig();

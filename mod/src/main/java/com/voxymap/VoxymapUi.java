@@ -142,6 +142,21 @@ public final class VoxymapUi {
         g.text(font, label, x + 6, y + 6, withAlpha(col, alpha));
     }
 
+    /** A-class compact icon button: identical state colours to the text button, with a 16px tinted glyph. */
+    public static void drawFloatingIconButton(GuiGraphicsExtractor g, int x, int y, int w,
+                                              VoxymapIcons.Icon icon, float hover, float alpha,
+                                              boolean enabled, boolean on) {
+        int fill = !enabled ? A_DISABLED : (on ? lerpColor(A_SELECTED, A_PRESSED, hover * 0.8f)
+                : lerpColor(A_REST, A_HOVER, hover));
+        int edge = !enabled ? BORDER_DISABLED : (on ? lerpColor(ACCENT, ACCENT_BRIGHT, hover)
+                : lerpColor(BORDER_REST, ACCENT, hover));
+        int col = !enabled ? DISABLED : (on ? lerpColor(ACCENT_TEXT, TEXT_STRONG, hover * 0.6f)
+                : lerpColor(TEXT, TEXT_STRONG, hover));
+        g.fill(x, y, x + w, y + 20, withAlpha(fill, alpha));
+        g.fill(x, y, x + w, y + 1, withAlpha(edge, alpha));
+        VoxymapIcons.draw(g, icon, x + (w - 16) / 2, y + 2, col, alpha);
+    }
+
     /** B-class button inside an opaque panel: state colours are direct opaque fills. */
     public static void drawPanelButton(GuiGraphicsExtractor g, Font font, int x, int y, int w, int h,
                                        Component label, int accent, float hover, float alpha, boolean enabled) {

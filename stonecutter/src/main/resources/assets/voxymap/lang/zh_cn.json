@@ -313,5 +313,7 @@
   "voxymap.config.desc.voxyWaypointsInWorld": "通过 Xaero 的世界路径点渲染显示内置路径点。需要 Xaero's Minimap；只读。隐藏的路径点不会显示。",
   "voxymap.waypoints.builtinOn": "内置路径：显示",
   "voxymap.waypoints.builtinOff": "内置路径：隐藏",
-  "voxymap.waypoints.show": "显示路径点"
+  "voxymap.waypoints.show": "显示路径点",
+  "voxymap.config.iconButtons": "按钮使用图标",
+  "voxymap.config.desc.iconButtons": "将六个支持的地图按钮文字替换为紧凑图标；悬停图标可查看原文字。"
 }

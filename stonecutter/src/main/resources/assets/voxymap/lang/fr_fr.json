@@ -313,5 +313,7 @@
   "voxymap.config.desc.voxyWaypointsInWorld": "Affiche les points de repère intégrés dans le monde via le rendu de Xaero. Nécessite Xaero's Minimap ; lecture seule. Les points masqués restent masqués.",
   "voxymap.waypoints.builtinOn": "Intégrés : OUI",
   "voxymap.waypoints.builtinOff": "Intégrés : NON",
-  "voxymap.waypoints.show": "Afficher les points"
+  "voxymap.waypoints.show": "Afficher les points",
+  "voxymap.config.iconButtons": "Boutons avec icônes",
+  "voxymap.config.desc.iconButtons": "Remplace le texte des six boutons de carte pris en charge par des icônes compactes ; survolez une icône pour voir son texte."
 }

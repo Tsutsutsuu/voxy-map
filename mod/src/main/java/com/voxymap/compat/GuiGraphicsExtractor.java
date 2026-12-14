@@ -142,6 +142,30 @@ public final class GuiGraphicsExtractor {
                 textureWidth, textureHeight);
     }
 
+    /**
+     * Tinted variant (26.2's trailing ARGB colour). 1.21.1's plain GuiGraphics.blit has no colour
+     * parameter, so multiply the immediate-mode textured shader by the requested tint through the
+     * shader colour uniform, then restore the previous modulator.
+     */
+    public void blit(GuiPipeline pipeline, ResourceLocation texture,
+                     int x, int y, float u, float v, int width, int height,
+                     int srcWidth, int srcHeight, int textureWidth, int textureHeight, int color) {
+        RenderSystem.enableBlend();
+        RenderSystem.defaultBlendFunc();
+        float[] prev = RenderSystem.getShaderColor().clone();
+        float a = ((color >>> 24) & 0xFF) / 255f;
+        float r = ((color >> 16) & 0xFF) / 255f;
+        float g = ((color >> 8) & 0xFF) / 255f;
+        float b = (color & 0xFF) / 255f;
+        RenderSystem.setShaderColor(r, g, b, a);
+        try {
+            graphics.blit(texture, x, y, width, height, u, v, srcWidth, srcHeight,
+                    textureWidth, textureHeight);
+        } finally {
+            RenderSystem.setShaderColor(prev[0], prev[1], prev[2], prev[3]);
+        }
+    }
+
     // ---------------------------------------------------------------- scissors
 
     public void enableScissor(int x0, int y0, int x1, int y1) {

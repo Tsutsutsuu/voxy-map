@@ -313,5 +313,7 @@
   "voxymap.config.desc.voxyWaypointsInWorld": "Mostra os pontos internos no mundo pelo renderizador do Xaero. Requer Xaero's Minimap; somente leitura. Pontos ocultos continuam ocultos.",
   "voxymap.waypoints.builtinOn": "Internos: SIM",
   "voxymap.waypoints.builtinOff": "Internos: NÃO",
-  "voxymap.waypoints.show": "Mostrar pontos"
+  "voxymap.waypoints.show": "Mostrar pontos",
+  "voxymap.config.iconButtons": "Botões com ícones",
+  "voxymap.config.desc.iconButtons": "Substitui o texto dos seis botões de mapa compatíveis por ícones compactos; passe o mouse sobre um ícone para ver o texto."
 }

@@ -313,5 +313,7 @@
   "voxymap.config.desc.voxyWaypointsInWorld": "Показывать встроенные точки в мире через рендеринг Xaero. Требуется Xaero's Minimap; только чтение. Скрытые точки остаются скрытыми.",
   "voxymap.waypoints.builtinOn": "Встроен.: ВКЛ",
   "voxymap.waypoints.builtinOff": "Встроен.: ВЫКЛ",
-  "voxymap.waypoints.show": "Показать точки"
+  "voxymap.waypoints.show": "Показать точки",
+  "voxymap.config.iconButtons": "Кнопки-значки",
+  "voxymap.config.desc.iconButtons": "Заменяет подписи шести поддерживаемых кнопок карты на компактные значки; наведите курсор, чтобы увидеть исходный текст."
 }

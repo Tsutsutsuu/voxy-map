@@ -136,6 +136,7 @@ public class MapConfigScreen extends Screen {
         add(Group.GENERAL, "showHint", VoxyMapConfig.SHOW_HINT, 0, 0, null);
         add(Group.GENERAL, "hideHud", VoxyMapConfig.HIDE_HUD, 0, 0, null);
         add(Group.GENERAL, "showStartNotice", VoxyMapConfig.SHOW_START_NOTICE, 0, 0, null);
+        add(Group.GENERAL, "iconButtons", VoxyMapConfig.ICON_BUTTONS, 0, 0, null);
         section(Group.GENERAL, "voxymap.config.section.interaction");
         add(Group.GENERAL, "teleportEnabled", VoxyMapConfig.TELEPORT_ENABLED, 0, 0, null);
         add(Group.GENERAL, "defaultZoom", VoxyMapConfig.DEFAULT_ZOOM, 0.04, 8.0, null);

@@ -313,5 +313,7 @@
   "voxymap.config.desc.voxyWaypointsInWorld": "Eingebaute Wegpunkte über Xaeros In-World-Wegpunktdarstellung anzeigen. Benötigt Xaero's Minimap; schreibgeschützt. Ausgeblendete Wegpunkte bleiben verborgen.",
   "voxymap.waypoints.builtinOn": "Eingebaut: AN",
   "voxymap.waypoints.builtinOff": "Eingebaut: AUS",
-  "voxymap.waypoints.show": "Wegpunkte zeigen"
+  "voxymap.waypoints.show": "Wegpunkte zeigen",
+  "voxymap.config.iconButtons": "Symbol-Schaltflächen",
+  "voxymap.config.desc.iconButtons": "Ersetzt die Beschriftungen der sechs unterstützten Karten-Schaltflächen durch kompakte Symbole; beim Darüberfahren erscheint der ursprüngliche Text."
 }
