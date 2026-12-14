@@ -2352,10 +2352,10 @@ public class MapScreen extends Screen implements WaypointUi.Host {
         if (tx + w > width - 2) tx = Math.max(2, ix - gap - w);
         double lineH = font.lineHeight * scale;
         int th = (int) Math.ceil(lineH);
-        // Anchor the bottom of the text line box to the bottom of the 5x5 waypoint dot
-        // (the dot spans iy-2 .. iy+3). Centring by the ceil'd height made 0.5x labels sit
-        // higher than 1x labels; bottom alignment keeps both scales consistent.
-        double ty = iy + 3.0 - lineH;
+        // Align the visible bottom of uppercase glyphs (7 px above the text origin at 1x),
+        // not the 9 px line box. At 0.5x this keeps the already-correct position; at 1x it
+        // drops the label 1 px so capital bottoms match the waypoint dot's bottom edge.
+        double ty = iy + 2.0 - 7.0 * scale;
         int bx = (int) Math.round(tx);
         int by = (int) Math.round(ty);
         if (checkBlockers && labelBlocked(bx, by - 1, bx + w, by + th + 1)) return;
