@@ -1977,14 +1977,12 @@ public class MapScreen extends Screen implements WaypointUi.Host {
         // right-click menu
         if (contextMenuT > 0.02f) {
             int rowH = 20;
-            int menuW = Math.max(font.width(Component.translatable("voxymap.ui.copy")),
-                    Math.max(font.width(Component.translatable("voxymap.ui.teleport")),
-                            font.width(Component.translatable("voxymap.ui.export")))) + 24;
-            int rows = VoxyMapConfig.TELEPORT_ENABLED.get() ? 3 : 2;
+            int menuW = contextMenuWidth();
+            int rows = contextMenuRows();
             int menuH = rowH * rows + 4;
             int x = Math.min(menuX, width - menuW - 4);
             int y = Math.min(menuY, height - menuH - 4);
-            labelBlockers.add(new int[]{x - 2, y - 2, x + menuW + 2, y + menuH + 2});
+            labelBlockers.add(new int[]{x - 3, y - 3, x + menuW + 3, y + menuH + 5});
         }
         // top hint plate in the gap between config and the scale panel
         if (VoxyMapConfig.SHOW_HINT.get()) {

@@ -56,7 +56,8 @@ public final class WaypointUi {
 
     private static final class Btn {
         final int action;
-        final Component label;
+        final String fullText;
+        Component label;
         int w;
         int x, y, h;
         boolean enabled = true;
@@ -64,6 +65,7 @@ public final class WaypointUi {
         Btn(int action, Component label, int w) {
             this.action = action;
             this.label = label;
+            this.fullText = label.getString();
             this.w = w;
         }
     }
@@ -525,11 +527,8 @@ public final class WaypointUi {
 
     private void askDeleteSelected() {
         Row row = selectedRow();
-        if (row == null) return;
-        if (row.xaero && (!XaeroWaypoints.managementAvailable() || !row.xwp.editableFields())) {
-            error = "voxymap.waypoints.xaeroReadOnly";
-            return;
-        }
+        // Xaero deletion is intentionally not offered; built-in waypoints keep the confirm flow.
+        if (row == null || row.xaero) return;
         error = "";
         mode = Mode.CONFIRM_DELETE;
         closing = false;
@@ -538,26 +537,16 @@ public final class WaypointUi {
 
     private void deleteConfirmed() {
         Row row = selectedRow();
-        if (row == null) {
+        if (row == null || row.xaero) {
             backToManager();
             return;
         }
-        if (row.xaero) {
-            if (!XaeroWaypoints.deleteWaypoint(row.xwp)) {
-                mode = Mode.MANAGER;
-                contentT = 0f;
-                error = xaeroErrorKey(XaeroWaypoints.lastErrorKey());
-                host.waypointNotify(Component.translatable(error));
-                return;
-            }
-        } else {
-            if (!BuiltinWaypoints.remove(row.builtin.id)) {
-                mode = Mode.MANAGER;
-                contentT = 0f;
-                error = builtinErrorKey(BuiltinWaypoints.lastErrorKey());
-                host.waypointNotify(Component.translatable(error));
-                return;
-            }
+        if (!BuiltinWaypoints.remove(row.builtin.id)) {
+            mode = Mode.MANAGER;
+            contentT = 0f;
+            error = builtinErrorKey(BuiltinWaypoints.lastErrorKey());
+            host.waypointNotify(Component.translatable(error));
+            return;
         }
         mode = Mode.MANAGER;
         closing = false;
@@ -776,10 +765,8 @@ public final class WaypointUi {
         if (mode == Mode.EDIT) {
             bodyY = headerBottom + 6;
             bodyH = 0;
-            Btn save = new Btn(ACT_SAVE, tr("voxymap.waypoints.save"),
-                    Math.max(52, font.width(tr("voxymap.waypoints.save")) + 16));
-            Btn cancel = new Btn(ACT_CANCEL, tr("voxymap.waypoints.cancel"),
-                    Math.max(52, font.width(tr("voxymap.waypoints.cancel")) + 16));
+            Btn save = fitted(font, ACT_SAVE, tr("voxymap.waypoints.save"), 96);
+            Btn cancel = fitted(font, ACT_CANCEL, tr("voxymap.waypoints.cancel"), 96);
             int by = pY + pH - BTN_H - 8;
             int sx = pX + pW - PAD - save.w - BTN_GAP - cancel.w;
             cancel.x = sx; cancel.y = by; cancel.h = BTN_H;
@@ -797,17 +784,29 @@ public final class WaypointUi {
         bodyY = headerBottom + 4;
         bodyH = Math.max(ROW_H, bottom - bodyY);
         errorY = errH > 0 ? footerTop - errH : -1;
-        Btn add = new Btn(ACT_ADD, tr("voxymap.waypoints.add"), btnWidth(font, tr("voxymap.waypoints.add")));
+        Btn add = fitted(font, ACT_ADD, tr("voxymap.waypoints.add"), 112);
         add.x = bodyX; add.y = footerTop; add.h = BTN_H;
         buttons.add(add);
         List<Btn> right = new ArrayList<>();
         if (XaeroWaypoints.dialogAvailable()) {
-            right.add(new Btn(ACT_XAERO_ADD, tr("voxymap.waypoints.xaeroAdd"), btnWidth(font, tr("voxymap.waypoints.xaeroAdd"))));
+            right.add(fitted(font, ACT_XAERO_ADD, tr("voxymap.waypoints.xaeroAdd"), 132));
         }
-        right.add(new Btn(ACT_CLOSE, tr("voxymap.feedback.close"), btnWidth(font, tr("voxymap.feedback.close"))));
+        right.add(fitted(font, ACT_CLOSE, tr("voxymap.feedback.close"), 76));
         int totalRight = 0;
         for (Btn b : right) totalRight += b.w + BTN_GAP;
         totalRight -= BTN_GAP;
+        if (add.w + BTN_GAP + totalRight > bodyW) {
+            int overflow = add.w + BTN_GAP + totalRight - bodyW;
+            for (Btn b : right) {
+                if (b.action == ACT_XAERO_ADD) {
+                    fitButton(font, b, Math.max(40, b.w - overflow));
+                    break;
+                }
+            }
+            totalRight = 0;
+            for (Btn b : right) totalRight += b.w + BTN_GAP;
+            totalRight -= BTN_GAP;
+        }
         int rx = pX + pW - PAD - totalRight;
         for (Btn b : right) {
             b.x = rx; b.y = footerTop; b.h = BTN_H;
@@ -817,12 +816,15 @@ public final class WaypointUi {
         Row selRow = selected >= 0 && selected < rows.size() ? rows.get(selected) : null;
         List<Btn> actions = new ArrayList<>();
         if (selRow != null) {
-            actions.add(new Btn(ACT_EDIT, tr("voxymap.waypoints.edit"), btnWidth(font, tr("voxymap.waypoints.edit"))));
-            actions.add(new Btn(ACT_COPY, tr("voxymap.waypoints.copy"), btnWidth(font, tr("voxymap.waypoints.copy"))));
+            actions.add(fitted(font, ACT_EDIT, tr("voxymap.waypoints.edit"), 78));
+            actions.add(fitted(font, ACT_COPY, tr("voxymap.waypoints.copy"), 62));
             if (VoxyMapConfig.TELEPORT_ENABLED.get()) {
-                actions.add(new Btn(ACT_TELEPORT, tr("voxymap.waypoints.teleport"), btnWidth(font, tr("voxymap.waypoints.teleport"))));
+                actions.add(fitted(font, ACT_TELEPORT, tr("voxymap.waypoints.teleport"), 86));
             }
-            actions.add(new Btn(ACT_DELETE, tr("voxymap.waypoints.delete"), btnWidth(font, tr("voxymap.waypoints.delete"))));
+            // Xaero waypoints are edit/manage only from Voxy Map: deletion is built-in only.
+            if (!selRow.xaero) {
+                actions.add(fitted(font, ACT_DELETE, tr("voxymap.waypoints.delete"), 76));
+            }
         }
         int actionsTotal = 0;
         for (int i = 0; i < actions.size(); i++) actionsTotal += actions.get(i).w + (i > 0 ? BTN_GAP : 0);
@@ -872,8 +874,16 @@ public final class WaypointUi {
         }
     }
 
-    private static int btnWidth(Font font, Component label) {
-        return Math.max(42, font.width(label) + 16);
+    /** Button whose label is ellipsized to a maximum width so long translations never overflow. */
+    private static Btn fitted(Font font, int action, Component fullLabel, int maxW) {
+        Btn b = new Btn(action, fullLabel, 0);
+        fitButton(font, b, maxW);
+        return b;
+    }
+
+    private static void fitButton(Font font, Btn b, int maxW) {
+        b.w = Math.max(38, Math.min(maxW, font.width(b.fullText) + 16));
+        b.label = Component.literal(ellipsize(font, b.fullText, Math.max(6, b.w - 14)));
     }
 
     private int placeWrapped(List<Btn> list, int startY, int x0, int maxW, boolean center) {
@@ -1071,8 +1081,7 @@ public final class WaypointUi {
         g.centeredText(font, title, pX + pW / 2, pY + 10, VoxymapUi.withAlpha(VoxymapUi.COL_WARN, fade));
         Row row = selectedRow();
         String name = row == null ? "" : row.name;
-        String key = row != null && row.xaero ? "voxymap.waypoints.deleteConfirmXaero" : "voxymap.waypoints.deleteConfirm";
-        String msg = Component.translatable(key, name).getString();
+        String msg = Component.translatable("voxymap.waypoints.deleteConfirm", name).getString();
         List<String> lines = wrap(font, msg, pW - 28, 3);
         int ty = pY + 10 + font.lineHeight + 8;
         for (String line : lines) {

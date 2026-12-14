@@ -874,44 +874,6 @@ public final class XaeroWaypoints {
         }
     }
 
-    /** Deletes a normal Xaero waypoint from its set and persists the world via Xaero's own IO. */
-    public static boolean deleteWaypoint(Wp wp) {
-        if (!available() || !manageUsable) { lastError = "unavailable"; return false; }
-        if (wp == null || !wp.editableFields()) { lastError = "readonly"; return false; }
-        try {
-            mSetRemove.invoke(wp.setHandle, wp.handle);
-            // 1.21.1's base WaypointSet.remove mutates the inherited list; verify it actually
-            // disappeared and fall back to removing from getList()/getWaypoints() directly if a
-            // future Xaero build copies the list somewhere else.
-            try {
-                Object list = waypointList(wp.setHandle);
-                if (list instanceof java.util.List<?> l && l.contains(wp.handle)) {
-                    ((java.util.List<Object>) l).remove(wp.handle);
-                }
-            } catch (Throwable ignored) {
-            }
-            try {
-                if (!saveWorld(wp.sessionHandle, wp.worldHandle)) {
-                    throw new IllegalStateException("Xaero world IO unavailable");
-                }
-            } catch (Throwable saveFailure) {
-                try {
-                    mSetAdd.invoke(wp.setHandle, wp.handle);
-                } catch (Throwable ignored) {
-                }
-                throw saveFailure;
-            }
-            lastError = "";
-            return true;
-        } catch (Throwable t) {
-            lastError = "io";
-            System.out.println("[voxymap] xaero waypoint delete failed: " + t);
-            return false;
-        }
-    }
-
-    /** Small helper so the {@code state == null} check reads the same for both invokes. */
-
     private static Object currentSession() throws Exception {
         return mGetCurrentSession.invoke(null);
     }

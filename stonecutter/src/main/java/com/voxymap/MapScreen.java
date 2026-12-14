@@ -2435,7 +2435,9 @@ public class MapScreen extends Screen implements WaypointUi.Host {
             int menuH = rowH * rows + 4;
             int x = Math.min(menuX, width - menuW - 4);
             int y = Math.min(menuY, height - menuH - 4);
-            labelBlockers.add(new int[]{x - 2, y - 2, x + menuW + 2, y + menuH + 2});
+            // Cover the full panel plus a generous margin: rows fade in staggered and text
+            // batches can extend a pixel or two beyond their nominal cell.
+            labelBlockers.add(new int[]{x - 3, y - 3, x + menuW + 3, y + menuH + 5});
         }
         // top hint plate in the gap between config and the scale panel
         if (VoxyMapConfig.SHOW_HINT.get()) {
