@@ -1,0 +1,12 @@
+{
+  "required": false,
+  "minVersion": "0.8.7",
+  "package": "com.voxymap.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "XaeroWorldWaypointMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}

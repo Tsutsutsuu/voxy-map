@@ -308,5 +308,7 @@
   "voxymap.waypoints.xaeroNote": "Сохраняется через Xaero's Minimap.",
   "voxymap.waypoints.saved": "Точка маршрута сохранена",
   "voxymap.waypoints.deleted": "Точка маршрута удалена",
-  "voxymap.waypoints.copied": "Координаты точки скопированы"
+  "voxymap.waypoints.copied": "Координаты точки скопированы",
+  "voxymap.config.voxyWaypointsInWorld": "Показывать встроенные точки в мире",
+  "voxymap.config.desc.voxyWaypointsInWorld": "Показывать встроенные точки в мире через рендеринг Xaero. Требуется Xaero's Minimap; только чтение. Скрытые точки остаются скрытыми."
 }

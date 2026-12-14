@@ -35,6 +35,7 @@
     "xaerominimap": "*"
   },
   "mixins": [
-    "voxymap.mixins.json"
+    "voxymap.mixins.json",
+    "voxymap.xaero.mixins.json"
   ]
 }

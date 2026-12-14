@@ -308,5 +308,7 @@
   "voxymap.waypoints.xaeroNote": "Xaero のミニマップ経由で保存されます。",
   "voxymap.waypoints.saved": "ウェイポイントを保存しました",
   "voxymap.waypoints.deleted": "ウェイポイントを削除しました",
-  "voxymap.waypoints.copied": "ウェイポイントの座標をコピーしました"
+  "voxymap.waypoints.copied": "ウェイポイントの座標をコピーしました",
+  "voxymap.config.voxyWaypointsInWorld": "ワールドに組み込みウェイポイントを表示",
+  "voxymap.config.desc.voxyWaypointsInWorld": "Xaero のワールドウェイポイント描画で組み込みウェイポイントを表示します。Xaero's Minimap が必要です（読み取り専用）。非表示のポイントは表示されません。"
 }

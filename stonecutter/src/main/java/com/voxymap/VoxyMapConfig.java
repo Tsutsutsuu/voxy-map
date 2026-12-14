@@ -199,6 +199,8 @@ public final class VoxyMapConfig {
     public static final Value<Boolean> VOXY_WAYPOINTS = new Value<>("voxyWaypoints", true);
     /** Draw the built-in waypoint names next to their markers (off = only the coloured dots). */
     public static final Value<Boolean> VOXY_WAYPOINT_LABELS = new Value<>("voxyWaypointLabels", true);
+    /** Draw built-in waypoints in the world through Xaero's in-world renderer when Xaero is installed. */
+    public static final Value<Boolean> VOXY_WAYPOINTS_IN_WORLD = new Value<>("voxyWaypointsInWorld", true);
 
     private VoxyMapConfig() {
     }

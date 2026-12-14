@@ -308,5 +308,7 @@
   "voxymap.waypoints.xaeroNote": "Wird über Xaero's Minimap gespeichert.",
   "voxymap.waypoints.saved": "Wegpunkt gespeichert",
   "voxymap.waypoints.deleted": "Wegpunkt gelöscht",
-  "voxymap.waypoints.copied": "Wegpunkt-Koordinaten kopiert"
+  "voxymap.waypoints.copied": "Wegpunkt-Koordinaten kopiert",
+  "voxymap.config.voxyWaypointsInWorld": "Eingebaute Wegpunkte in der Welt anzeigen",
+  "voxymap.config.desc.voxyWaypointsInWorld": "Eingebaute Wegpunkte über Xaeros In-World-Wegpunktdarstellung anzeigen. Benötigt Xaero's Minimap; schreibgeschützt. Ausgeblendete Wegpunkte bleiben verborgen."
 }

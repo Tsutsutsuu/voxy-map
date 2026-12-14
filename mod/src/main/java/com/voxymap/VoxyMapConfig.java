@@ -60,6 +60,7 @@ public final class VoxyMapConfig {
     public static final Value<Boolean> XAERO_WAYPOINT_LABELS;
     public static final Value<Boolean> VOXY_WAYPOINTS;
     public static final Value<Boolean> VOXY_WAYPOINT_LABELS;
+    public static final Value<Boolean> VOXY_WAYPOINTS_IN_WORLD;
     public static final Value<Integer> BIOME_LABEL_MIN_AREA;
     public static final Value<Boolean> BIOME_LABEL_BACKGROUND;
 
@@ -204,6 +205,8 @@ public final class VoxyMapConfig {
                 .define("voxyWaypoints", true), true);
         VOXY_WAYPOINT_LABELS = new Value<>(b.comment("Draw the built-in waypoint names/initials next to the dots")
                 .define("voxyWaypointLabels", true), true);
+        VOXY_WAYPOINTS_IN_WORLD = new Value<>(b.comment("Show built-in waypoints in the world through Xaero's in-world renderer (requires Xaero's Minimap; read-only)")
+                .define("voxyWaypointsInWorld", true), true);
         BIOME_LABEL_MIN_AREA = new Value<>(b.comment("Minimum biome region area (map pixels) needed to show its name")
                 .defineInRange("biomeLabelMinArea", 600, 1, 5000), 600);
         BIOME_LABEL_BACKGROUND = new Value<>(b.comment("Draw a semi-transparent background behind biome labels")

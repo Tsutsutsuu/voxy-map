@@ -308,5 +308,7 @@
   "voxymap.waypoints.xaeroNote": "Se guarda mediante Xaero's Minimap.",
   "voxymap.waypoints.saved": "Punto de referencia guardado",
   "voxymap.waypoints.deleted": "Punto de referencia eliminado",
-  "voxymap.waypoints.copied": "Coordenadas del punto copiadas"
+  "voxymap.waypoints.copied": "Coordenadas del punto copiadas",
+  "voxymap.config.voxyWaypointsInWorld": "Mostrar puntos integrados en el mundo",
+  "voxymap.config.desc.voxyWaypointsInWorld": "Muestra los puntos integrados en el mundo mediante el renderizador de Xaero. Requiere Xaero's Minimap; solo lectura. Los puntos ocultos siguen ocultos."
 }

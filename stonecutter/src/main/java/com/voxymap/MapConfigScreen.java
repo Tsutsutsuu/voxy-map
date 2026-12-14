@@ -167,6 +167,7 @@ public class MapConfigScreen extends Screen {
         add(Group.MAP, "ignorePlantHeight", VoxyMapConfig.IGNORE_PLANT_HEIGHT, 0, 0, null);
         section(Group.MAP, "voxymap.config.section.waypoints");
         add(Group.MAP, "voxyWaypoints", VoxyMapConfig.VOXY_WAYPOINTS, 0, 0, null);
+        add(Group.MAP, "voxyWaypointsInWorld", VoxyMapConfig.VOXY_WAYPOINTS_IN_WORLD, 0, 0, null);
         add(Group.MAP, "voxyWaypointLabels", VoxyMapConfig.VOXY_WAYPOINT_LABELS, 0, 0, null);
         section(Group.MAP, "voxymap.config.section.xaero");
         add(Group.MAP, "xaeroWaypoints", VoxyMapConfig.XAERO_WAYPOINTS, 0, 0, null);

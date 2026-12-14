@@ -308,5 +308,7 @@
   "voxymap.waypoints.xaeroNote": "透過 Xaero 的小地圖儲存。",
   "voxymap.waypoints.saved": "路徑點已儲存",
   "voxymap.waypoints.deleted": "路徑點已刪除",
-  "voxymap.waypoints.copied": "已複製路徑點座標"
+  "voxymap.waypoints.copied": "已複製路徑點座標",
+  "voxymap.config.voxyWaypointsInWorld": "在世界中顯示內建路徑點",
+  "voxymap.config.desc.voxyWaypointsInWorld": "透過 Xaero 的世界路徑點渲染顯示內建路徑點。需要 Xaero's Minimap；唯讀。隱藏的路徑點不會顯示。"
 }

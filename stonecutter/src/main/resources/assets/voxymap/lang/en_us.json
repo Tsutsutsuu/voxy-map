@@ -308,5 +308,7 @@
   "voxymap.waypoints.xaeroNote": "Saved through Xaero's Minimap.",
   "voxymap.waypoints.saved": "Waypoint saved",
   "voxymap.waypoints.deleted": "Waypoint deleted",
-  "voxymap.waypoints.copied": "Waypoint coordinates copied"
+  "voxymap.waypoints.copied": "Waypoint coordinates copied",
+  "voxymap.config.voxyWaypointsInWorld": "Show built-in waypoints in world",
+  "voxymap.config.desc.voxyWaypointsInWorld": "Render built-in waypoints in the world through Xaero's in-world waypoint renderer. Requires Xaero's Minimap; read-only. Hidden waypoints stay hidden."
 }

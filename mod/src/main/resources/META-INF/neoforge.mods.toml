@@ -81,3 +81,7 @@ side = "CLIENT"
 # skips the world render pass while the fullscreen map is open (see GameRendererMixin)
 [[mixins]]
 config = "voxymap.mixins.json"
+
+# optional Xaero in-world waypoint renderer bridge; ignored when Xaero is absent
+[[mixins]]
+config = "voxymap.xaero.mixins.json"
