@@ -8,7 +8,7 @@ import net.minecraft.network.chat.Component;
  * Voxy Map UI design system v2 — "Midnight Azure".
  *
  * <p>Two classes of controls: floating controls over the dynamic map (A: one pre-composited RGBA
- * fill per state at fixed alpha 0.95) and controls inside a panel/page (B: fully opaque surfaces,
+ * fill per state at fixed alpha 0.80) and controls inside a panel/page (B: fully opaque surfaces,
  * state changes only swap colours — never stack translucent overlays). Only containers and whole
  * fade animations use alpha. Checkbox is two plain squares; structural dividers share one colour
  * for both 1px and 2px.</p>
@@ -19,7 +19,7 @@ public final class VoxymapUi {
     // canvas / containers
     public static final int BG = 0xFF0B1018;
     public static final int PANEL_BASE = 0xFF0F1822;
-    public static final int PANEL_FLOATING = 0xF50F1822;
+    public static final int PANEL_FLOATING = 0xE00F1822;
     // B: opaque surfaces
     public static final int ROW_REST = 0xFF131E2A;
     public static final int ROW_HOVER = 0xFF1B3145;
@@ -35,11 +35,11 @@ public final class VoxymapUi {
     public static final int DIVIDER = 0xFF203345;
     public static final int FIELD = 0xFF0C141D;
     // A: floating controls over the dynamic map, one pre-composited RGBA per state (alpha 0.90)
-    public static final int A_REST = 0xF21A2B3C;
-    public static final int A_HOVER = 0xF2213A50;
-    public static final int A_PRESSED = 0xF2294D68;
-    public static final int A_SELECTED = 0xF214415E;
-    public static final int A_DISABLED = 0xF2121B25;
+    public static final int A_REST = 0xCC1A2B3C;
+    public static final int A_HOVER = 0xCC213A50;
+    public static final int A_PRESSED = 0xCC294D68;
+    public static final int A_SELECTED = 0xCC14415E;
+    public static final int A_DISABLED = 0xCC121B25;
     // accents / text / semantics
     public static final int ACCENT = 0xFF4FC3F7;
     public static final int ACCENT_BRIGHT = 0xFF8ADFFF;
@@ -63,8 +63,8 @@ public final class VoxymapUi {
     public static final int SLIDER_KNOB_DISABLED = DISABLED;
     public static final int SCROLL_TRACK = 0xFF162535;
     public static final int SCROLL_THUMB = ACCENT;
-    public static final int PLATE_HUD = 0xF20E1721;
-    public static final int PLATE_LABEL = 0xD90E1721;
+    public static final int PLATE_HUD = 0xB80E1721;
+    public static final int PLATE_LABEL = 0x990E1721;
     public static final int BADGE_BUILTIN_BG = 0xFF12374D;
     public static final int BADGE_XAERO_BG = 0xFF3B2E17;
 
