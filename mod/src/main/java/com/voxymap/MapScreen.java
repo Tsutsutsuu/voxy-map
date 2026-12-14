@@ -1158,18 +1158,18 @@ public class MapScreen extends Screen implements WaypointUi.Host {
         int panelW = hintPanelWidth();
         int textW = font.width(hint);
         int pad = 4;
-        g.fill(left, 6, left + panelW, 20, VoxymapUi.PLATE_HUD);
+        g.fill(left, 8, left + panelW, 28, VoxymapUi.PLATE_HUD);
         if (textW <= panelW - pad * 2) {
-            g.centeredText(font, hint, left + panelW / 2, 8, COL_TEXT);
+            g.centeredText(font, hint, left + panelW / 2, 8 + (20 - font.lineHeight) / 2 + 1, COL_TEXT);
             return;
         }
         long elapsed = System.currentTimeMillis() - hintScrollStartMs;
         int period = textW + 48;
         int offset = (int) ((elapsed * 24L / 1000L) % period);
-        g.enableScissor(left + pad, 6, left + panelW - pad, 20);
+        g.enableScissor(left + pad, 8, left + panelW - pad, 28);
         int tx = left + pad - offset;
-        g.text(font, hint, tx, 8, COL_TEXT, true);
-        g.text(font, hint, tx + period, 8, COL_TEXT, true);
+        g.text(font, hint, tx, 8 + (20 - font.lineHeight) / 2 + 1, COL_TEXT, true);
+        g.text(font, hint, tx + period, 8 + (20 - font.lineHeight) / 2 + 1, COL_TEXT, true);
         g.disableScissor();
     }
 
@@ -1464,8 +1464,8 @@ public class MapScreen extends Screen implements WaypointUi.Host {
             int tw = font.width(coords);
             int tx = width / 2 - tw / 2;
             // a faint plate keeps the text readable over bright terrain
-            g.fill(tx - 5, height - 20, tx + tw + 5, height - 6, VoxymapUi.PLATE_HUD);
-            g.text(font, coords, tx, height - 16, COL_TEXT, true);
+            g.fill(tx - 5, height - 30, tx + tw + 5, height - 10, VoxymapUi.PLATE_HUD);
+            g.text(font, coords, tx, height - 30 + (20 - font.lineHeight) / 2 + 1, COL_TEXT, true);
         }
     }
 
@@ -1956,13 +1956,13 @@ public class MapScreen extends Screen implements WaypointUi.Host {
         }
         // top hint plate in the gap between config and the scale panel
         if (VoxyMapConfig.SHOW_HINT.get()) {
-            labelBlockers.add(new int[]{hintPanelLeft() - 4, 4,
-                    hintPanelLeft() + hintPanelWidth() + 4, 22});
+            labelBlockers.add(new int[]{hintPanelLeft() - 4, 8,
+                    hintPanelLeft() + hintPanelWidth() + 4, 28});
         }
         // bottom coordinate plate
         if (VoxyMapConfig.SHOW_COORDINATES.get()) {
             int w = font.width(coordsComponent(mouseX, mouseY));
-            labelBlockers.add(new int[]{width / 2 - w / 2 - 6, height - 22, width / 2 + w / 2 + 6, height - 4});
+            labelBlockers.add(new int[]{width / 2 - w / 2 - 6, height - 30, width / 2 + w / 2 + 6, height - 10});
         }
         // status line plates are no longer used: progress display was removed
     }

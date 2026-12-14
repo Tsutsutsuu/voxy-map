@@ -992,8 +992,12 @@ public class MapConfigScreen extends Screen {
         int fbTextY = fbY + (24 - font.lineHeight) / 2 + 1;
         g.text(font, feedbackLabel, x + 24, fbTextY, withAlpha(lerpColor(VoxymapUi.ACCENT_TEXT, VoxymapUi.TEXT_STRONG, fh), tLinks));
         Component recommended = Component.translatable("voxymap.about.feedback.recommended");
-        g.text(font, recommended, x + 24 + font.width(feedbackLabel) + 8, fbTextY,
-                withAlpha(VoxymapUi.TEXT_STRONG, tLinks));
+        int recW = font.width(recommended) + 12;
+        int recX = right - 6 - recW;
+        int recY = fbY + 5;
+        g.fill(recX, recY, recX + recW, recY + 14, withAlpha(VoxymapUi.BADGE_BUILTIN_BG, tLinks));
+        g.text(font, recommended, recX + 6, recY + (14 - font.lineHeight) / 2 + 1,
+                withAlpha(VoxymapUi.ACCENT_TEXT, tLinks));
 
         int dividerY = baseY + layout.linksLabelY() - 8;
         g.fill(x, dividerY, right, dividerY + 1, withAlpha(VoxymapUi.DIVIDER, tLinks));
