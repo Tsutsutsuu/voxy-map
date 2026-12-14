@@ -315,5 +315,22 @@
   "voxymap.waypoints.builtinOff": "内置路径：隐藏",
   "voxymap.waypoints.show": "显示路径点",
   "voxymap.config.iconButtons": "按钮使用图标",
-  "voxymap.config.desc.iconButtons": "将支持的地图按钮文字替换为紧凑图标；悬停图标可查看原文字。"
+  "voxymap.config.desc.iconButtons": "将支持的地图按钮文字替换为紧凑图标；悬停图标可查看原文字。",
+  "voxymap.ui.dataNotice.copy": "复制诊断信息",
+  "voxymap.ui.dataNotice.close": "关闭",
+  "voxymap.ui.dataNotice.hasDataNonVanilla.title": "当前维度无法显示",
+  "voxymap.ui.dataNotice.hasDataNonVanilla.message": "已找到 Voxy 数据，但当前维度（%s）不是原版维度。\n\nVoxy Map 只支持主世界、下界和末地；其他维度即使有 Voxy 数据也不会绘制，你的数据不会被修改。\n\n诊断方法：\n1. 按 F3 查看 Dimension，确认它不是 minecraft:overworld、minecraft:the_nether 或 minecraft:the_end。\n2. 切换到主世界、下界或末地后重新打开地图。\n3. 如果是模组维度，请暂时使用 Voxy 自己的地图查看；不需要重装 Voxy 或删除数据。",
+  "voxymap.ui.dataNotice.noDataNonVanilla.title": "维度不支持，且没有 Voxy 数据",
+  "voxymap.ui.dataNotice.noDataNonVanilla.message": "当前维度（%s）不是原版维度，也没有找到当前维度的 Voxy 数据。\n\nVoxy Map 只支持主世界、下界和末地；即使切换到受支持的维度，也需要 Voxy 已经在该维度生成数据才能显示。\n\n诊断方法：\n1. 按 F3 确认 Dimension；当前维度不属于主世界、下界或末地。\n2. 切换到原版维度，确认 Voxy 已安装并启用，然后正常探索并等待 Voxy 生成 LOD。\n3. 回到原版维度后仍无数据，请复制诊断信息反馈；模组维度目前无法用 Voxy Map 显示。",
+  "voxymap.ui.dataNotice.missingVoxy.title": "没有找到 Voxy",
+  "voxymap.ui.dataNotice.missingVoxy.message": "当前是原版维度（%s），但没有检测到 Voxy，或读取组件不可用：%s。\n\nVoxy Map 依赖 Voxy 提供地形数据；缺少 Voxy 或读取组件就无法显示地图。\n\n诊断方法：\n1. 确认 mods 文件夹内有与当前游戏版本、加载器匹配的 Voxy，并在模组列表中启用。\n2. 完全退出并重启游戏；若日志里有 Voxy / RocksDB 加载失败，请补齐依赖或换用匹配版本。\n3. 启动成功后进入原版维度并稍作探索，再重新打开地图。",
+  "voxymap.ui.dataNotice.noData.title": "没有找到 Voxy 数据",
+  "voxymap.ui.dataNotice.noData.statusSingle": "当前是原版维度（%s），Voxy 已安装，但没有找到该存档/维度的 LOD 存储。",
+  "voxymap.ui.dataNotice.noData.statusEmpty": "已找到 Voxy 存储目录，但当前维度没有可绘制的区块（0 个 section）。",
+  "voxymap.ui.dataNotice.noData.statusServer": "当前是多人服务器（%s），本机没有该服务器/维度的 Voxy LOD。",
+  "voxymap.ui.dataNotice.noData.bodySteps": "Voxy 只记录带着它实际进入并生成过的世界与维度；Voxy Map 只读取本机客户端的数据。新世界、首次进入下界或末地、刚安装 Voxy 或更换服务器地址时都可能还没有数据。\n\n诊断方法：\n1. 确认 Voxy 已安装并启用，并在同一存档/服务器和当前维度正常探索，等待 Voxy 生成 LOD。\n2. 单人检查 <存档>/voxy/<worldId>/storage；多人检查 游戏目录/.voxy/saves/<服务器地址>/<worldId>/storage。\n3. 确认 Voxy 设置中的 LOD / 世界地图记录已开启；生成后重新打开地图。",
+  "voxymap.ui.dataNotice.readFailed.title": "Voxy 数据无法读取",
+  "voxymap.ui.dataNotice.readFailed.message": "当前是原版维度（%s），找到了 Voxy 存储，但读取失败：%s。\n\nVoxy Map 不会修改或删除你的 Voxy 数据。读取失败通常来自版本不匹配、数据库损坏或被其他程序占用。\n\n诊断方法：\n1. 确认 Voxy 与 Voxy Map 都是匹配当前游戏和加载器的最新版，完全重启游戏后再试。\n2. 查看 logs/latest.log 中带 [voxymap]、Voxy 或 RocksDB 的报错；确认没有其他程序占用存档目录。\n3. 先备份整个 voxy 文件夹；若仍失败，请不要删除原数据，把日志和诊断信息发给作者。",
+  "voxymap.ui.dataNotice.locate.title": "无法定位 Voxy 存档",
+  "voxymap.ui.dataNotice.locate.message": "Voxy 已安装，但无法把当前存档或维度（%s）对应到 Voxy 的数据目录。\n\n可能是当前 Voxy 版本的 WorldIdentifier 接口不可用，或 voxy 目录下存在多个候选世界目录，无法安全选择。\n\n诊断方法：\n1. 确认 Voxy 版本与游戏、加载器匹配。单人检查 <存档>/voxy/；多人检查 游戏目录/.voxy/saves/<服务器地址>/。\n2. 正常情况下当前世界或服务器目录下应有 <worldId>/storage；备份 voxy 文件夹后，核对是否残留了旧世界或旧服务器地址的目录。\n3. 查看 logs/latest.log 中 [voxymap] 的 worldId / dirs 记录，并把诊断信息发给作者。"
 }

@@ -152,6 +152,7 @@ public class MapScreen extends Screen implements WaypointUi.Host {
     private long lastAnimNs;
     private float frameDt = 0.016f;
     private boolean lodWarning;
+    private VoxyDataNotice dataNotice;
     /** Early-development notice shown below the map on each open until "don't show again". */
     private boolean startNotice;
     /** "OK" only silences the notice for this game session; it comes back after a restart. */
@@ -353,8 +354,9 @@ public class MapScreen extends Screen implements WaypointUi.Host {
         MapData data = MapData.INSTANCE;
         sliderValue = data.getMapScale();
 
+        dataNotice = VoxyDataNotice.evaluate();
         startNotice = VoxyMapConfig.SHOW_START_NOTICE.get() && !startNoticeDismissedThisSession
-                && MapData.INSTANCE.isMapDimension();
+                && MapData.INSTANCE.isMapDimension() && dataNotice == null;
         // A world created minutes ago is still being filled by SeedGen: show the dialog and wait
         // instead of building a nearly empty map. Either the initial delay expires (MapData.tick)
         // or the dialog's "refresh now" button starts the build.
@@ -439,7 +441,7 @@ public class MapScreen extends Screen implements WaypointUi.Host {
      * layers" check, so a new modal cannot be forgotten.
      */
     private boolean modalOpen() {
-        return lodWarning || startNotice || MapData.INSTANCE.oversizePixels > 0 || waypointUi.isOpen();
+        return lodWarning || startNotice || dataNotice != null || MapData.INSTANCE.oversizePixels > 0 || waypointUi.isOpen();
     }
 
     @Override
@@ -584,6 +586,8 @@ public class MapScreen extends Screen implements WaypointUi.Host {
             drawLodWarning(g, mouseX, mouseY);
         } else if (MapData.INSTANCE.oversizePixels > 0) {
             drawOversizeWarning(g, mouseX, mouseY);
+        } else if (dataNotice != null) {
+            drawDataNotice(g, mouseX, mouseY);
         } else if (startNotice) {
             drawStartNotice(g, mouseX, mouseY);
         }
@@ -1757,6 +1761,60 @@ public class MapScreen extends Screen implements WaypointUi.Host {
                 Component.translatable("voxymap.ui.lodWarning.wait"));
     }
 
+    private Component dataNoticeTitle() {
+        switch (dataNotice.kind) {
+            case HAS_DATA_NON_VANILLA: return Component.translatable("voxymap.ui.dataNotice.hasDataNonVanilla.title");
+            case NO_DATA_NON_VANILLA: return Component.translatable("voxymap.ui.dataNotice.noDataNonVanilla.title");
+            case MISSING_VOXY: return Component.translatable("voxymap.ui.dataNotice.missingVoxy.title");
+            case NO_DATA_VANILLA: return Component.translatable("voxymap.ui.dataNotice.noData.title");
+            case READ_FAILED: return Component.translatable("voxymap.ui.dataNotice.readFailed.title");
+            default: return Component.translatable("voxymap.ui.dataNotice.locate.title");
+        }
+    }
+
+    private Component dataNoticeMessage() {
+        VoxyDataNotice n = dataNotice;
+        switch (n.kind) {
+            case HAS_DATA_NON_VANILLA:
+                return Component.translatable("voxymap.ui.dataNotice.hasDataNonVanilla.message", n.dimension);
+            case NO_DATA_NON_VANILLA:
+                return Component.translatable("voxymap.ui.dataNotice.noDataNonVanilla.message", n.dimension);
+            case MISSING_VOXY:
+                return Component.translatable("voxymap.ui.dataNotice.missingVoxy.message", n.dimension, n.reason);
+            case NO_DATA_VANILLA: {
+                Component status;
+                if (n.emptyStorage) status = Component.translatable("voxymap.ui.dataNotice.noData.statusEmpty");
+                else if (!n.server.isEmpty()) status = Component.translatable("voxymap.ui.dataNotice.noData.statusServer", n.server);
+                else status = Component.translatable("voxymap.ui.dataNotice.noData.statusSingle", n.dimension);
+                return status.copy().append(Component.literal("\n\n"))
+                        .append(Component.translatable("voxymap.ui.dataNotice.noData.bodySteps"));
+            }
+            case READ_FAILED:
+                return Component.translatable("voxymap.ui.dataNotice.readFailed.message", n.dimension, n.reason);
+            default:
+                return Component.translatable("voxymap.ui.dataNotice.locate.message", n.dimension);
+        }
+    }
+
+    private void drawDataNotice(GuiGraphicsExtractor g, int mouseX, int mouseY) {
+        Component title = dataNoticeTitle();
+        Component message = dataNoticeMessage();
+        Component copy = Component.translatable("voxymap.ui.dataNotice.copy");
+        Component close = Component.translatable("voxymap.ui.dataNotice.close");
+        DialogBox box = dialogBox(title, message, copy, close);
+        g.fill(0, 0, width, height, VoxymapUi.SCRIM);
+        g.fill(box.x(), box.y(), box.x() + box.w(), box.y() + box.h(), VoxymapUi.PANEL_FLOATING);
+        g.fill(box.x(), box.y(), box.x() + box.w(), box.y() + 1, VoxymapUi.ACCENT);
+        g.centeredText(font, title, width / 2, box.y() + 10, COL_WARN);
+        int ty = box.y() + 10 + font.lineHeight + 8;
+        for (FormattedCharSequence line : box.lines()) {
+            g.text(font, line, width / 2 - font.width(line) / 2, ty, COL_TEXT);
+            ty += font.lineHeight;
+        }
+        drawDialogButton(g, box.firstBtnX(), box.btnY(), box.btnW(), box.btnH(), copy, COL_ACCENT, mouseX, mouseY);
+        drawDialogButton(g, box.secondBtnX(), box.btnY(), box.btnW(), box.btnH(), close, COL_ACCENT, mouseX, mouseY);
+    }
+
     private DialogBox startNoticeBox() {
         return dialogBox(Component.translatable("voxymap.ui.startNotice.title"),
                 Component.translatable("voxymap.ui.startNotice.message"),
@@ -2812,6 +2870,10 @@ public class MapScreen extends Screen implements WaypointUi.Host {
             waypointUi.keyPressed(keyCode, scanCode, modifiers);
             return true;
         }
+        if (dataNotice != null) {
+            if (keyCode == GLFW.GLFW_KEY_ESCAPE) dataNotice = null;
+            return true;
+        }
         if (startNotice && keyCode == GLFW.GLFW_KEY_ESCAPE) {
             dismissStartNotice(false);
             return true;
@@ -2854,6 +2916,25 @@ public class MapScreen extends Screen implements WaypointUi.Host {
         // read `doubleClick`.
         if (closing) return true;
         MapData data = MapData.INSTANCE;
+        if (dataNotice != null) {
+            if (button == 0) {
+                DialogBox box = dialogBox(dataNoticeTitle(), dataNoticeMessage(),
+                        Component.translatable("voxymap.ui.dataNotice.copy"),
+                        Component.translatable("voxymap.ui.dataNotice.close"));
+                if (mx >= box.firstBtnX() && mx <= box.firstBtnX() + box.btnW()
+                        && my >= box.btnY() && my <= box.btnY() + box.btnH()) {
+                    Minecraft.getInstance().keyboardHandler.setClipboard(dataNotice.diagnosticsText());
+                    dataNotice = null;
+                    return true;
+                }
+                if (mx >= box.secondBtnX() && mx <= box.secondBtnX() + box.btnW()
+                        && my >= box.btnY() && my <= box.btnY() + box.btnH()) {
+                    dataNotice = null;
+                    return true;
+                }
+            }
+            return true;
+        }
         if (!data.isMapDimension()) return true;
         if (waypointUi.isOpen()) {
             waypointUi.mouseClicked(mx, my, button);
