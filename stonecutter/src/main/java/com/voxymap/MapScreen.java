@@ -2836,7 +2836,7 @@ public class MapScreen extends Screen implements WaypointUi.Host {
         int h = rowH * contextMenuRows() + 4;
         int x = Math.min(menuX, width - w - 4);
         int y = Math.min(menuY, height - h - 4);
-        return mx >= x && mx <= x + w && my >= y + row * rowH && my <= y + (row + 1) * rowH;
+        return mx >= x && mx <= x + w && my >= y + 2 + row * rowH && my <= y + 2 + (row + 1) * rowH;
     }
 
     @Override
@@ -3286,7 +3286,7 @@ public class MapScreen extends Screen implements WaypointUi.Host {
     private void ensureWaypointStore() {
         Minecraft mc = Minecraft.getInstance();
         String before = BuiltinWaypoints.activeKey();
-        BuiltinWaypoints.activate(mc.gameDirectory.toPath(), MapData.waypointWorldKey());
+        BuiltinWaypoints.activate(mc.gameDirectory.toPath(), MapData.waypointWorldKey(), MapData.legacyWaypointWorldKey());
         String after = BuiltinWaypoints.activeKey();
         if (!java.util.Objects.equals(before, after)) waypointUi.onWorldKeyChanged();
     }

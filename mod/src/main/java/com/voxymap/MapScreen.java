@@ -2373,7 +2373,7 @@ public class MapScreen extends Screen implements WaypointUi.Host {
         int h = rowH * rows + 4;
         int x = Math.min(menuX, width - w - 4);
         int y = Math.min(menuY, height - h - 4);
-        return mx >= x && mx <= x + w && my >= y + row * rowH && my <= y + (row + 1) * rowH;
+        return mx >= x && mx <= x + w && my >= y + 2 + row * rowH && my <= y + 2 + (row + 1) * rowH;
     }
 
     @Override
@@ -3091,8 +3091,7 @@ public class MapScreen extends Screen implements WaypointUi.Host {
             }
             return true;
         }
-        Component trackText = Component.translatable("voxymap.ui.track");
-        int tw = font.width(trackText) + 12;
+        int tw = trackWidth();
         int ty3 = by - 72;
         if (button == 0 && mx >= bx && mx <= bx + tw && my >= ty3 && my <= ty3 + 20) {
             TrackOverlay.toggle();
@@ -3100,8 +3099,7 @@ public class MapScreen extends Screen implements WaypointUi.Host {
                     ? "voxymap.ui.trackStarted" : "voxymap.ui.trackCleared"));
             return true;
         }
-        Component wpText = Component.translatable("voxymap.ui.waypoints");
-        int wpw = font.width(wpText) + 12;
+        int wpw = waypointsWidth();
         int wpY = ty3 - 24;
         if (button == 0 && mx >= bx && mx <= bx + wpw && my >= wpY && my <= wpY + 20) {
             ensureWaypointStore();
@@ -3232,7 +3230,7 @@ public class MapScreen extends Screen implements WaypointUi.Host {
     private void ensureWaypointStore() {
         Minecraft mc = Minecraft.getInstance();
         String before = BuiltinWaypoints.activeKey();
-        BuiltinWaypoints.activate(mc.gameDirectory.toPath(), MapData.waypointWorldKey());
+        BuiltinWaypoints.activate(mc.gameDirectory.toPath(), MapData.waypointWorldKey(), MapData.legacyWaypointWorldKey());
         String after = BuiltinWaypoints.activeKey();
         if (!java.util.Objects.equals(before, after)) waypointUi.onWorldKeyChanged();
     }

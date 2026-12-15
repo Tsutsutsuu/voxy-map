@@ -42,7 +42,7 @@ public final class XaeroWorldWaypoints {
             String key = MapData.waypointWorldKey();
             if (key == null) return;
             if (!key.equals(BuiltinWaypoints.activeKey())) {
-                BuiltinWaypoints.activate(mc.gameDirectory.toPath(), key);
+                BuiltinWaypoints.activate(mc.gameDirectory.toPath(), key, MapData.legacyWaypointWorldKey());
             }
             List<BuiltinWaypoints.Entry> source = BuiltinWaypoints.all();
             if (source != lastSource || !key.equals(lastKey)) {

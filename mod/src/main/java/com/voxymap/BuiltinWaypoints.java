@@ -350,6 +350,15 @@ public final class BuiltinWaypoints {
      * again with the same key is a cheap no-op; only a key change reads the disk.
      */
     public static boolean activate(Path gameDir, String key) {
+        return activate(gameDir, key, null);
+    }
+
+    /**
+     * Activates the current save's book. If {@code legacyKey} is supplied and the scoped target
+     * does not exist yet, an existing pre-scope book is copied once so upgrading does not lose
+     * waypoints. The old file is left untouched as a backup.
+     */
+    public static boolean activate(Path gameDir, String key, String legacyKey) {
         synchronized (LOCK) {
             String dir = dirNameForKey(key);
             if (gameDir == null || dir == null) {
@@ -367,6 +376,20 @@ public final class BuiltinWaypoints {
             entries = List.of();
             activeCorrupt = false;
             error("");
+            if (legacyKey != null && !legacyKey.equals(key) && !Files.exists(target)) {
+                String legacyDir = dirNameForKey(legacyKey);
+                if (legacyDir != null) {
+                    Path legacy = gameDir.resolve(DIR_NAME).resolve(legacyDir).resolve(FILE_NAME);
+                    if (Files.isRegularFile(legacy)) {
+                        try {
+                            Files.createDirectories(target.getParent());
+                            Files.copy(legacy, target);
+                        } catch (Throwable t) {
+                            System.err.println("[voxymap] could not migrate built-in waypoints from " + legacy + ": " + t);
+                        }
+                    }
+                }
+            }
             try {
                 entries = readFile(target);
             } catch (Throwable t) {

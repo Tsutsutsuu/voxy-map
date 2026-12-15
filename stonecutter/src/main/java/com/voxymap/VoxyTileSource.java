@@ -308,13 +308,17 @@ public final class VoxyTileSource {
             final java.util.concurrent.ConcurrentHashMap<Long, KeyList> built =
                     new java.util.concurrent.ConcurrentHashMap<>();
             Object it = RocksBridge.newIterator(db, sectionsHandle);
+            boolean aborted = false;
             try {
                 RocksBridge.seekToFirst(it);
                 int scanned = 0;
                 while (RocksBridge.isValid(it)) {
                     // close() interrupts the io pool: a scan of a multi-hundred-MB store must not
                     // keep the client thread waiting for the DB handle.
-                    if ((++scanned & 0x3FF) == 0 && Thread.currentThread().isInterrupted()) break;
+                    if ((++scanned & 0x3FF) == 0 && Thread.currentThread().isInterrupted()) {
+                        aborted = true;
+                        break;
+                    }
                     byte[] kb = RocksBridge.key(it);
                     if (kb != null && kb.length == 8) {
                         long key = ByteBuffer.wrap(kb).order(ByteOrder.BIG_ENDIAN).getLong();
@@ -324,6 +328,12 @@ public final class VoxyTileSource {
                 }
             } finally {
                 RocksBridge.close(it);
+            }
+            // A partial index must never become the active index or be written to disk: its header
+            // would look complete and the missing tiles would render empty until the next rescan.
+            if (aborted || closed.get()) {
+                if (TileTrace.enabled()) TileTrace.stage(-1, -1, "index_scan_aborted", aborted ? "interrupted" : "closed");
+                return;
             }
             publishIndex(built, signature, false);
             saveIndexCacheAsync(signature);
@@ -448,11 +458,15 @@ public final class VoxyTileSource {
             final java.util.concurrent.ConcurrentHashMap<Long, KeyList> built =
                     new java.util.concurrent.ConcurrentHashMap<>();
             Object it = RocksBridge.newIterator(ownDb, ownSections);
+            boolean aborted = false;
             try {
                 RocksBridge.seekToFirst(it);
                 int scanned = 0;
                 while (RocksBridge.isValid(it)) {
-                    if ((++scanned & 0x3FF) == 0 && Thread.currentThread().isInterrupted()) break;
+                    if ((++scanned & 0x3FF) == 0 && Thread.currentThread().isInterrupted()) {
+                        aborted = true;
+                        break;
+                    }
                     byte[] kb = RocksBridge.key(it);
                     if (kb != null && kb.length == 8) {
                         long sectionKey = ByteBuffer.wrap(kb).order(ByteOrder.BIG_ENDIAN).getLong();
@@ -462,6 +476,10 @@ public final class VoxyTileSource {
                 }
             } finally {
                 RocksBridge.close(it);
+            }
+            if (aborted || closed.get()) {
+                if (TileTrace.enabled()) TileTrace.stage(-1, -1, "index_scan_aborted", aborted ? "interrupted" : "closed");
+                return;
             }
             // Swap under the write lock: a decoder holds the read lock from its build until it has
             // sampled tileKeySignature(), and must not see the index change in between.
@@ -625,7 +643,7 @@ public final class VoxyTileSource {
     private final Object indexSaveLock = new Object();
 
     private void saveIndexCacheAsync(long signature) {
-        if (indexCache == null) return;
+        if (indexCache == null || closed.get()) return;
         // One snapshot reference for the whole write: reading byTile twice (size, then entrySet) let
         // a concurrent swap produce a header count that did not match the entries, and the loader
         // accepts whatever count it reads as a complete index.
@@ -677,6 +695,10 @@ public final class VoxyTileSource {
         // Snapshot the key set: live events may append keys concurrently, and the merge below must
         // work on a stable array.
         final long[] keys = list.snapshot();
+        // VoxyMerge/NetherRoof require ascending section keys (level, then Y). A full RocksDB scan
+        // already returns them sorted, but live updates append arbitrary (possibly duplicate)
+        // levels; without sorting, coarse levels merged first can lock out new finer live sections.
+        java.util.Arrays.sort(keys);
         final int keyCount = keys.length;
         if (keyCount == 0) return null;
         if (MapData.dimensionRules().skipCeiling) {
@@ -975,5 +997,4 @@ public final class VoxyTileSource {
         closeHandlesKeepIndex();
     }
 }
-
 

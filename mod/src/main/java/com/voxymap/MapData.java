@@ -197,6 +197,9 @@ public final class MapData {
     private volatile Set<Long> waterIdsCache = Set.of();
     private volatile boolean waterIdsLoading;
     private volatile boolean waterIdsLoaded;
+    /** Identifies the latest id_mappings scan; stale workers may not clear/publish. */
+    private long mappingScanId;
+    private Path mappingScanStorage;
     /** wall clock when the current id_mappings scan started (decode gate fallback after 5 s). */
     private volatile long mappingScanStartedMs;
     /** throttles symptom-triggered id_mappings reloads (unknown block states in decoded pixels). */
@@ -876,6 +879,36 @@ public final class MapData {
         Minecraft mc = Minecraft.getInstance();
         Level level = mc.level;
         if (level == null) return null;
+        String base = legacyWaypointWorldKey();
+        if (base == null) return null;
+        // Voxy's world id is derived from the world seed + dimension only. Two saves created from
+        // the same seed therefore share it, so built-in waypoints must also carry a save/server
+        // scope or they would appear in (and be overwritten by) each other.
+        String scope;
+        try {
+            if (mc.getSingleplayerServer() != null) {
+                Path root = mc.getSingleplayerServer().getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize();
+                scope = "save:" + root;
+            } else if (mc.getConnection() != null && mc.getConnection().getServerData() != null) {
+                var info = mc.getConnection().getServerData();
+                scope = "server:" + (info.isRealm() ? "realms:" : "") + (info.ip == null ? "" : info.ip);
+            } else {
+                scope = "unknown-save";
+            }
+        } catch (Throwable t) {
+            scope = "unknown-save";
+        }
+        return scope + "|" + base;
+    }
+
+    /**
+     * The pre-scope built-in waypoint key (Voxy world id, or its historical storage/dimension
+     * fallback). Used only once to copy an existing save's waypoint book to its scoped location.
+     */
+    public static String legacyWaypointWorldKey() {
+        Minecraft mc = Minecraft.getInstance();
+        Level level = mc.level;
+        if (level == null) return null;
         String id = VoxyWorldId.of(level);
         if (id != null && !id.isEmpty()) return id;
         Path last = INSTANCE.lastStorage;
@@ -1171,9 +1204,12 @@ public final class MapData {
     public void loadCurrentWorldUiState() {
         if (!isMapDimension()) return;
         Level level = Minecraft.getInstance().level;
-        uiStateLevel = level;
         Path storage = findStorage();
         if (storage == null) return;
+        // Only mark the level as handled once its store exists. Monitors such as the in-world
+        // waypoint bridge read showWaypoints before any map screen opens; retrying on later ticks
+        // picks up the saved value as soon as Voxy has created/resolved the dimension storage.
+        uiStateLevel = level;
         // Already loaded for this dimension (map reopened, window resized, back from config).
         if (storage.equals(lastStorage)) return;
         lastStorage = storage;
@@ -3490,7 +3526,28 @@ public final class MapData {
      * @return the liquid ids, or {@code null} when the scan failed (the caller may retry); an empty
      *         set is a valid result for a world whose mappings contain no liquid state
      */
-    private static Set<Long> loadWaterIds(Object db, Object mappings, Map<Integer, String> biomeNames) {
+    /** Result of a pure id_mappings scan; global tables are published only by the owning caller. */
+    private static final class MappingScan {
+        final Set<Long> waterIds;
+        final SurfaceClassTable.MappingBuilder classSlots;
+        final Map<Integer, String> biomeNames;
+
+        MappingScan(Set<Long> waterIds, SurfaceClassTable.MappingBuilder classSlots,
+                    Map<Integer, String> biomeNames) {
+            this.waterIds = waterIds;
+            this.classSlots = classSlots;
+            this.biomeNames = biomeNames;
+        }
+
+        void publish() {
+            classSlots.commit();
+            if (!biomeNames.isEmpty()) {
+                BiomeTintTable.INSTANCE.rebuild(biomeNames);
+            }
+        }
+    }
+
+    private static MappingScan scanWaterIds(Object db, Object mappings, Map<Integer, String> biomeNames) {
         Set<Long> out = new HashSet<>();
         // one extra pass over the same mapping entries builds the block-state -> material class
         // table used by every section decoder; published only after the whole scan succeeded
@@ -3541,13 +3598,6 @@ public final class MapData {
             } finally {
                 RocksBridge.close(it);
             }
-            classSlots.commit();
-            // Rebuild the tint tables only when this scan actually resolved biome names: callers pass
-            // a fresh map and loadWaterIds fills it from the same 0x80 entries, but a scan that
-            // parses none (unexpected mapping format) must not reset every tint to plains.
-            if (!biomeNames.isEmpty()) {
-                BiomeTintTable.INSTANCE.rebuild(biomeNames);
-            }
             if (VoxyMapConfig.DEBUG_ENABLED.get()) {
                 int leafSlot = SurfaceClassTable.INSTANCE.classOf("minecraft:oak_leaves", false);
                 System.out.println("[voxymap] palette v" + SurfaceClassTable.INSTANCE.version()
@@ -3574,7 +3624,14 @@ public final class MapData {
             System.err.println("[voxymap] id_mappings scan failed: " + e);
             return null;
         }
-        return out;
+        return new MappingScan(out, classSlots, biomeNames);
+    }
+
+    private static Set<Long> loadWaterIds(Object db, Object mappings, Map<Integer, String> biomeNames) {
+        MappingScan scan = scanWaterIds(db, mappings, biomeNames);
+        if (scan == null) return null;
+        scan.publish();
+        return scan.waterIds;
     }
 
     private static String unzipText(byte[] v) {
@@ -3963,6 +4020,8 @@ public final class MapData {
         if (dimensionSwitch) dropPerDimensionState();
         current = liveTiles;
         if (current != null) current.dispose();
+        // Texture rebuilds for a hovered biome cache tile indices/biome ids of the old store.
+        resetHoverState();
         Path cache = storage == null ? null
                 : worldCacheDir(storage).resolve("tiles").resolve("pb" + pb);
         LiveTileStore next = new LiveTileStore(0L, 0L, pb, cache);
@@ -4098,9 +4157,11 @@ public final class MapData {
 
     /** Loads the Voxy liquid ids from an already-open database (used by VoxyTileSource). */
     public static Set<Long> loadWaterIdsFromDb(Object db, Object mappings) {
-        Set<Long> ids = loadWaterIds(db, mappings, new HashMap<>());
+        // Pure scan: the caller may be an old dimension's tile source worker. Global class/biome
+        // tables are published only by MapData's owner-checked mapping scan.
+        MappingScan scan = scanWaterIds(db, mappings, new HashMap<>());
         // a failed scan must not look like "this world has no liquids"
-        return ids == null ? Set.of() : ids;
+        return scan == null ? Set.of() : scan.waterIds;
     }
 
     /** Loads the Voxy liquid id set without building the global Snapshot (needed by live tiles). */
@@ -4125,11 +4186,16 @@ public final class MapData {
      *                tiles stay visible and only the recorded dirty tiles are re-queried.
      */
     private void ensureWaterIdsAsync(boolean force, boolean dropAll) {
-        if (waterIdsLoading) return;
-        if (waterIdsLoaded && !force) return;
-        if (force) waterIdsLoaded = false;
         Path storage = findStorage();
         if (storage == null) return;
+        // A running scan for this same store is already the authoritative one. A scan for a
+        // different store (we changed dimension/world) must be superseded, not left blocking the
+        // new dimension's mappings until it finishes.
+        if (waterIdsLoading && storage.equals(mappingScanStorage)) return;
+        if (waterIdsLoaded && !force) return;
+        if (force) waterIdsLoaded = false;
+        final long scanId = ++mappingScanId;
+        mappingScanStorage = storage;
         waterIdsLoading = true;
         mappingScanStartedMs = System.currentTimeMillis();
         final boolean drop = dropAll;
@@ -4137,54 +4203,19 @@ public final class MapData {
         loader.submit(() -> {
             List<Object> handles = new ArrayList<>();
             Object db = null;
+            boolean scheduled = false;
             try {
                 db = RocksBridge.openReadOnly(storage.toString(), handles);
                 if (db != null && handles.size() >= 3) {
                     HashMap<Integer, String> names = new HashMap<>();
-                    Set<Long> loaded = loadWaterIds(db, handles.get(2), names);
-                    if (loaded == null) {
+                    MappingScan scan = scanWaterIds(db, handles.get(2), names);
+                    if (scan == null) {
                         // Mapping scan failed: leave waterIdsLoaded=false so a later refresh retries
                         // instead of rendering every liquid as dry forever.
                         System.err.println("[voxymap] id_mappings scan failed; liquid ids will retry");
-                    } else if (tile2dStorage != null && !scanStorage.equals(tile2dStorage)) {
-                        // The dimension changed while this scan was running. Block-state ids are
-                        // assigned per store, so this table belongs to the dimension we left:
-                        // publishing it would decode the new dimension with the old liquid ids.
-                        // waterIdsLoaded stays false and the new dimension's own scan takes over.
-                        if (TileTrace.enabled()) {
-                            TileTrace.stage(-1, -1, "mappings_stale_dimension", "");
-                        }
                     } else {
-                        tileBiomeNames = names;
-                        biomeKeyCache.clear();
-                        waterIdsCache = loaded;
-                        waterIdsLoaded = true;
-                        Minecraft.getInstance().execute(() -> {
-                            LiveTileStore store = liveTiles;
-                            if (store != null) {
-                                if (drop) {
-                                    // Manual refresh: discard every tile and both caches, since
-                                    // they may have been decoded with a stale mapping table.
-                                    store.dropAllTiles(false);
-                                    store.clearCacheFiles();
-                                    store.invalidateSourceIndex();
-                                }
-                                // A mapping-table load is NOT a reason to drop tiles: source decodes
-                                // already read their own liquid ids (VoxyTileSource.ensureIndex) and
-                                // live decoding is gated on isLiveDecodeReady(), so the old
-                                // "!hadWater -> dropAllTiles" threw away the whole first second of
-                                // loading for nothing on every new session/world.
-                                store.setCacheReady(true);
-                                if (fallbackReloadPending) {
-                                    // This scan was triggered by a decode that hit unknown block
-                                    // states (FALLBACK slot 0). The refreshed table may now know
-                                    // them: re-decode those tiles once so the grey patches go away.
-                                    fallbackReloadPending = false;
-                                    store.markFallbackTilesForRefresh();
-                                }
-                            }
-                            if (mapOpen) processPendingDirtyTiles();
-                        });
+                        scheduled = true;
+                        Minecraft.getInstance().execute(() -> publishMappingScan(scanId, scanStorage, scan, drop));
                     }
                 }
             } catch (Throwable t) {
@@ -4192,9 +4223,54 @@ public final class MapData {
             } finally {
                 for (Object h : handles) RocksBridge.close(h);
                 RocksBridge.close(db);
-                waterIdsLoading = false;
+                if (!scheduled && scanId == mappingScanId) waterIdsLoading = false;
             }
         });
+    }
+
+    /** Publishes a completed mapping scan on the client thread only if it still owns the screen. */
+    private void publishMappingScan(long scanId, Path scanStorage, MappingScan scan, boolean drop) {
+        if (scanId != mappingScanId) return;
+        Path current = findStorage();
+        if (current == null || !scanStorage.equals(current)) {
+            // The dimension/world changed while the scan was running. Block-state ids and biome
+            // names are per-store: publishing them would corrupt the new dimension's decoding.
+            if (TileTrace.enabled()) {
+                TileTrace.stage(-1, -1, "mappings_stale_dimension", "");
+            }
+            waterIdsLoading = false;
+            return;
+        }
+        // Commit/rebuild globally only now that the result belongs to the active store. Doing this
+        // inside the loader task used to leak the old dimension's tables even when the result was
+        // discarded below.
+        scan.publish();
+        tileBiomeNames = scan.biomeNames;
+        biomeKeyCache.clear();
+        waterIdsCache = scan.waterIds;
+        waterIdsLoaded = true;
+        waterIdsLoading = false;
+        LiveTileStore store = liveTiles;
+        if (store != null) {
+            if (drop) {
+                // Manual refresh: discard every tile and both caches, since they may have been
+                // decoded with a stale mapping table.
+                store.dropAllTiles(false);
+                store.clearCacheFiles();
+                store.invalidateSourceIndex();
+            }
+            // A mapping-table load is NOT a reason to drop tiles: source decodes already read
+            // their own liquid ids (VoxyTileSource) and live decoding is gated on the mapping
+            // readiness flag, so dropping every tile here only wasted the first second of work.
+            store.setCacheReady(true);
+            if (fallbackReloadPending) {
+                // This scan was triggered by a decode that hit unknown block states. The refreshed
+                // table may now know them: re-decode those tiles once so grey patches go away.
+                fallbackReloadPending = false;
+                store.markFallbackTilesForRefresh();
+            }
+        }
+        if (mapOpen) processPendingDirtyTiles();
     }
 
     /** True once the mapping/biome scan has completed and live sections can be decoded safely. */
@@ -4354,6 +4430,7 @@ public final class MapData {
         LiveTileStore current = liveTiles;
         liveTiles = null;
         tile2dStorage = null;
+        resetHoverState();
         tileResyncAtMs = 0;
         tileReopenAtMs = 0;
         tileRescanNeeded = false;
@@ -4457,7 +4534,7 @@ public final class MapData {
                 }
                 final java.util.Set<Long> finalAffected = affected;
                 Minecraft.getInstance().execute(() -> {
-                    if (gen != hoverGen.get()) return;
+                    if (gen != hoverGen.get() || live != liveTiles) return;
                     java.util.HashSet<Long> refresh = new java.util.HashSet<>(hoverTiles);
                     refresh.addAll(finalAffected);
                     hoverBiomeId = biome;
@@ -4470,6 +4547,20 @@ public final class MapData {
                 t.printStackTrace();
             }
         });
+    }
+
+    /** Drops all hover state and invalidates in-flight hover workers without touching GPU state. */
+    private void resetHoverState() {
+        hoverGen.incrementAndGet();
+        hoverActive = false;
+        hoverBiomeId = 0;
+        hoverTiles = java.util.Set.of();
+        hoverCoarse = null;
+        hoverCoarseVersion = -1;
+        hoverNextAtMs = 0L;
+        hoverPendingX = Integer.MIN_VALUE;
+        hoverPendingZ = Integer.MIN_VALUE;
+        hoverVersion++;
     }
 
     public void clearHoverHighlight() {

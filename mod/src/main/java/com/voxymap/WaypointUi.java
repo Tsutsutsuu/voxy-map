@@ -238,6 +238,10 @@ public final class WaypointUi {
                 error = "voxymap.waypoints.xaeroReadOnly";
                 return;
             }
+            if (!XaeroWaypoints.editingAllowed()) {
+                error = "voxymap.waypoints.err.permission";
+                return;
+            }
             String name = row.xwp.name == null ? "" : row.xwp.name;
             nameInput.setValue(name);
             fields[0] = name;
@@ -562,6 +566,7 @@ public final class WaypointUi {
         selectedId = null;
         selected = -1;
         rowsDirty = true;
+        scrollToSelection = true;
         host.waypointInvalidateCache();
         ensureRows();
         host.waypointNotify(Component.translatable("voxymap.waypoints.deleted"));
@@ -606,6 +611,9 @@ public final class WaypointUi {
         }
         releaseTextFocus();
         rowsDirty = true;
+        // A newly added waypoint is appended at the end and selected; bring it into view instead
+        // of leaving the selection off-screen after the user scrolled earlier.
+        scrollToSelection = true;
         mode = Mode.MANAGER;
         closing = false;
         contentT = 0f;

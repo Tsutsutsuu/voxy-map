@@ -1335,7 +1335,6 @@ public final class LiveTileStore {
                 if (hasFallback) MapData.INSTANCE.onFallbackDecoded();
             } else {
                 previous.sourceFilled = true;
-                previous.usedFallbackSlots = hasFallback;
                 previous.sourceKeySig = indexSig;
                 fillMissing(previous, pixels);
                 invalidateNeighborColors(tx, tz);
@@ -1417,7 +1416,6 @@ public final class LiveTileStore {
                 return;
             }
             current.sourceKeySig = indexSig;
-            current.usedFallbackSlots = pixelsHaveFallback(pixels);
             fillMissing(current, pixels);
             scheduleSave(current);
             if (current.usedFallbackSlots) MapData.INSTANCE.onFallbackDecoded();
@@ -1444,6 +1442,9 @@ public final class LiveTileStore {
                     changed = true;
                 }
             }
+            // fillMissing keeps finer existing pixels, so the incoming tile's flag is not enough:
+            // recompute from the final array or a lingering FALLBACK slot could get saved to disk.
+            tile.usedFallbackSlots = pixelsHaveFallback(tile.pixels);
             tile.forceSourceReplace = false;
         }
         if (changed) {

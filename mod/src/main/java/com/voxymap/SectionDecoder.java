@@ -55,21 +55,21 @@ final class SectionDecoder {
      * replaces the whole set on refresh, so the reference is a safe cache key; this removes one
      * {@code Long} boxing + hash lookup per decoded column (1024 per section).
      */
-    private static volatile Set<Long> waterSource;
-    private static volatile int[] waterArray;
+    private record WaterCache(Set<Long> source, int[] ids) {
+    }
+    private static volatile WaterCache waterCache;
 
     static int[] waterIdsOf(Set<Long> waterIds) {
         if (waterIds == null || waterIds.isEmpty()) return EMPTY_IDS;
-        int[] cached = waterArray;
-        if (waterIds == waterSource && cached != null) return cached;
+        WaterCache cached = waterCache;
+        if (cached != null && waterIds == cached.source()) return cached.ids();
         int[] ids = new int[waterIds.size()];
         int k = 0;
         for (Long v : waterIds) {
             if (v != null) ids[k++] = v.intValue();
         }
         if (k != ids.length) ids = java.util.Arrays.copyOf(ids, k);
-        waterArray = ids;
-        waterSource = waterIds;
+        waterCache = new WaterCache(waterIds, ids);
         return ids;
     }
 

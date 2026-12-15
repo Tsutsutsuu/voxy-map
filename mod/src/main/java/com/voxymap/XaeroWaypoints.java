@@ -839,8 +839,16 @@ public final class XaeroWaypoints {
      */
     public static boolean setWaypoint(Wp wp, String name, int x, int y, int z, int rgb, boolean visible) {
         if (!available() || !manageUsable) { lastError = "unavailable"; return false; }
+        // Xaero's waypointsGUI setting is an editing permission gate, not just a dialog shortcut:
+        // enforce it here too, otherwise external callers could bypass a server/fair-play lock.
+        if (!editingAllowed()) { lastError = "permission"; return false; }
         if (wp == null || !wp.editableFields()) { lastError = "readonly"; return false; }
-        String clean = BuiltinWaypoints.sanitizeName(name);
+        // The edit form shows Xaero's localized display name. If the user only changed colour,
+        // visibility or coordinates, keep the raw translation key/original name untouched. When
+        // the name really was edited, apply the normal user-name sanitization and 48-codepoint cap.
+        boolean nameUnchanged = name != null && name.equals(wp.name == null ? "" : wp.name);
+        String clean = nameUnchanged && wp.rawName != null && !wp.rawName.isBlank()
+                ? wp.rawName : BuiltinWaypoints.sanitizeName(name);
         if (clean.isEmpty() || !BuiltinWaypoints.validCoords(x, y, z)) { lastError = "invalid"; return false; }
         try {
             int colorIndex = nearestPaletteIndex(rgb);
