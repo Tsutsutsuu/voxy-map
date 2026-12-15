@@ -50,6 +50,7 @@ public final class VoxyMapConfig {
     public static final Value<Boolean> HIDE_HUD;
     public static final Value<Boolean> SHOW_START_NOTICE;
     public static final Value<Boolean> ICON_BUTTONS;
+    public static final Value<String> UI_THEME;
     public static final Value<Boolean> TELEPORT_ENABLED;
     public static final Value<Double> DEFAULT_ZOOM;
     public static final Value<Boolean> REMEMBER_ZOOM;
@@ -187,6 +188,8 @@ public final class VoxyMapConfig {
                 .define("showStartNotice", true), true);
         ICON_BUTTONS = new Value<>(b.comment("Use compact icons instead of text for the map buttons (config, refresh, waypoints, track, render distance, biomes, contours)")
                 .define("iconButtons", true), true);
+        UI_THEME = new Value<>(b.comment("UI palette: azure, teal, violet, voxygreen or graphite (default)")
+                .define("uiTheme", "graphite"), "graphite");
         TELEPORT_ENABLED = new Value<>(b.comment("Offer the teleport entry in the right-click menu")
                 .define("teleportEnabled", true), true);
         DEFAULT_ZOOM = new Value<>(b.comment("Initial map zoom for new worlds (or when rememberZoom is off)")

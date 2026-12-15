@@ -332,5 +332,12 @@
   "voxymap.ui.dataNotice.readFailed.title": "Voxy 数据无法读取",
   "voxymap.ui.dataNotice.readFailed.message": "当前是原版维度（%s），找到了 Voxy 存储，但读取失败：%s。\n\nVoxy Map 不会修改或删除你的 Voxy 数据。读取失败通常来自版本不匹配、数据库损坏或被其他程序占用。\n\n诊断方法：\n1. 确认 Voxy 与 Voxy Map 都是匹配当前游戏和加载器的最新版，完全重启游戏后再试。\n2. 查看 logs/latest.log 中带 [voxymap]、Voxy 或 RocksDB 的报错；确认没有其他程序占用存档目录。\n3. 先备份整个 voxy 文件夹；若仍失败，请不要删除原数据，把日志和诊断信息发给作者。",
   "voxymap.ui.dataNotice.locate.title": "无法定位 Voxy 存档",
-  "voxymap.ui.dataNotice.locate.message": "Voxy 已安装，但无法把当前存档或维度（%s）对应到 Voxy 的数据目录。\n\n可能是当前 Voxy 版本的 WorldIdentifier 接口不可用，或 voxy 目录下存在多个候选世界目录，无法安全选择。\n\n诊断方法：\n1. 确认 Voxy 版本与游戏、加载器匹配。单人检查 <存档>/voxy/；多人检查 游戏目录/.voxy/saves/<服务器地址>/。\n2. 正常情况下当前世界或服务器目录下应有 <worldId>/storage；备份 voxy 文件夹后，核对是否残留了旧世界或旧服务器地址的目录。\n3. 查看 logs/latest.log 中 [voxymap] 的 worldId / dirs 记录，并把诊断信息发给作者。"
+  "voxymap.ui.dataNotice.locate.message": "Voxy 已安装，但无法把当前存档或维度（%s）对应到 Voxy 的数据目录。\n\n可能是当前 Voxy 版本的 WorldIdentifier 接口不可用，或 voxy 目录下存在多个候选世界目录，无法安全选择。\n\n诊断方法：\n1. 确认 Voxy 版本与游戏、加载器匹配。单人检查 <存档>/voxy/；多人检查 游戏目录/.voxy/saves/<服务器地址>/。\n2. 正常情况下当前世界或服务器目录下应有 <worldId>/storage；备份 voxy 文件夹后，核对是否残留了旧世界或旧服务器地址的目录。\n3. 查看 logs/latest.log 中 [voxymap] 的 worldId / dirs 记录，并把诊断信息发给作者。",
+  "voxymap.config.uiTheme": "界面配色",
+  "voxymap.config.desc.uiTheme": "切换地图和配置界面的配色方案；默认是石墨。",
+  "voxymap.theme.azure": "蔚蓝",
+  "voxymap.theme.teal": "青碧",
+  "voxymap.theme.violet": "暮紫",
+  "voxymap.theme.voxygreen": "Voxy 绿",
+  "voxymap.theme.graphite": "石墨"
 }

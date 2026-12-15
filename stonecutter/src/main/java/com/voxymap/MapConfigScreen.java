@@ -53,15 +53,6 @@ public class MapConfigScreen extends Screen {
     private static final int BTN_H = 20;
     private static final int BTN_GAP = 6;
 
-    private static final int COL_BG = VoxymapUi.BG;
-    private static final int COL_PANEL = VoxymapUi.PANEL_BASE;
-    private static final int COL_PANEL_OFF = VoxymapUi.ROW_REST;
-    private static final int COL_BORDER = VoxymapUi.BORDER_REST;
-    private static final int COL_ACCENT = VoxymapUi.ACCENT;
-    private static final int COL_SELECTED = VoxymapUi.ROW_SELECTED;
-    private static final int COL_ROW_HOVER = VoxymapUi.ROW_HOVER;
-    private static final int COL_TEXT = VoxymapUi.TEXT;
-    private static final int COL_DIM = VoxymapUi.DIM;
 
     private static final int TAB_GAP = 4;
     private static final int ABOUT_ICON_SIZE = 48;
@@ -137,6 +128,7 @@ public class MapConfigScreen extends Screen {
         add(Group.GENERAL, "hideHud", VoxyMapConfig.HIDE_HUD, 0, 0, null);
         add(Group.GENERAL, "showStartNotice", VoxyMapConfig.SHOW_START_NOTICE, 0, 0, null);
         add(Group.GENERAL, "iconButtons", VoxyMapConfig.ICON_BUTTONS, 0, 0, null);
+        add(Group.GENERAL, "uiTheme", VoxyMapConfig.UI_THEME, 0, 0, VoxymapUi.THEME_IDS);
         section(Group.GENERAL, "voxymap.config.section.interaction");
         add(Group.GENERAL, "teleportEnabled", VoxyMapConfig.TELEPORT_ENABLED, 0, 0, null);
         add(Group.GENERAL, "defaultZoom", VoxyMapConfig.DEFAULT_ZOOM, 0.04, 8.0, null);
@@ -249,14 +241,15 @@ public class MapConfigScreen extends Screen {
     @Override
     protected void init() {
         super.init();
+        VoxymapUi.applyTheme(VoxyMapConfig.UI_THEME.get());
         FeedbackBox box = feedbackBox();
         feedbackInput = MultiLineEditBox.builder()
                 .setX(box.textX() + 4)
                 .setY(box.textY() + 3)
                 .setPlaceholder(Component.translatable("voxymap.feedback.placeholder"))
-                .setTextColor(COL_TEXT)
+                .setTextColor(VoxymapUi.TEXT)
                 .setTextShadow(true)
-                .setCursorColor(COL_ACCENT)
+                .setCursorColor(VoxymapUi.ACCENT)
                 .setShowBackground(false)
                 .setShowDecorations(false)
                 .build(font, box.textW() - 8, box.textH() - 6,
@@ -323,6 +316,7 @@ public class MapConfigScreen extends Screen {
             ((VoxyMapConfig.Value<Object>) it.value()).set(draft.get(it));
         }
         VoxyMapConfig.save();
+        VoxymapUi.applyTheme(VoxyMapConfig.UI_THEME.get());
         if (!oldStartNotice && VoxyMapConfig.SHOW_START_NOTICE.get()) {
             // re-enabled after a session-level "OK": allow the notice to appear again this session
             MapScreen.resetStartNoticeSession();
@@ -753,8 +747,8 @@ public class MapConfigScreen extends Screen {
         float fade = appearT;
         int dy = (int) Math.round((1f - fade) * 8f);
 
-        g.fill(0, 0, width, height, COL_BG);
-        g.fill(0, 0, width, 24, withAlpha(COL_PANEL, fade));
+        g.fill(0, 0, width, height, VoxymapUi.BG);
+        g.fill(0, 0, width, 24, withAlpha(VoxymapUi.PANEL_BASE, fade));
         g.fill(0, 23, width, 24, withAlpha(VoxymapUi.DIVIDER, fade));
         g.text(font, getTitle().copy().append(Component.literal("  ·  Voxy Map")),
                 PAD, 8 + dy, withAlpha(VoxymapUi.ACCENT_TEXT, fade));
@@ -834,18 +828,18 @@ public class MapConfigScreen extends Screen {
         g.disableScissor();
 
         if (tabScroll > 0) {
-            g.fill(PAD, top, PAD + 9, top + TAB_H, withAlpha(COL_PANEL, fade));
+            g.fill(PAD, top, PAD + 9, top + TAB_H, withAlpha(VoxymapUi.PANEL_BASE, fade));
             drawTabArrow(g, PAD + 3, top + 6, false, fade);
         }
         if (tabScroll < tabMaxScroll()) {
-            g.fill(width - PAD - 9, top, width - PAD, top + TAB_H, withAlpha(COL_PANEL, fade));
+            g.fill(width - PAD - 9, top, width - PAD, top + TAB_H, withAlpha(VoxymapUi.PANEL_BASE, fade));
             drawTabArrow(g, width - PAD - 7, top + 6, true, fade);
         }
     }
 
     /** Small pixel chevron used by the scrollable tab strip. */
     private void drawTabArrow(GuiGraphicsExtractor g, int x, int y, boolean right, float alpha) {
-        int col = withAlpha(COL_ACCENT, alpha);
+        int col = withAlpha(VoxymapUi.ACCENT, alpha);
         for (int i = 0; i < 3; i++) {
             int xx = right ? x + i : x + 2 - i;
             int h = 7 - i * 2;
@@ -911,19 +905,19 @@ public class MapConfigScreen extends Screen {
         }
 
         int textX = x + ABOUT_ICON_SIZE + 12;
-        g.text(font, Component.literal("Voxy Map"), textX, baseY + 10, withAlpha(COL_TEXT, tHeader));
+        g.text(font, Component.literal("Voxy Map"), textX, baseY + 10, withAlpha(VoxymapUi.TEXT, tHeader));
         g.text(font, Component.literal("v" + AboutInfo.modVersion() + "  ·  " + AboutInfo.platform()
                         + "  ·  MC " + AboutInfo.mcVersion()),
                 textX, baseY + 22, withAlpha(VoxymapUi.ACCENT_TEXT, tHeader));
 
         int ty = baseY + 36;
         for (FormattedCharSequence line : font.split(Component.translatable("voxymap.about.tagline"), layout.textW())) {
-            g.text(font, line, textX, ty, withAlpha(COL_TEXT, tHeader));
+            g.text(font, line, textX, ty, withAlpha(VoxymapUi.TEXT, tHeader));
             ty += font.lineHeight + 1;
         }
         ty += 2;
         for (FormattedCharSequence line : font.split(Component.translatable("voxymap.about.description"), layout.textW())) {
-            g.text(font, line, textX, ty, withAlpha(COL_DIM, tHeader));
+            g.text(font, line, textX, ty, withAlpha(VoxymapUi.DIM, tHeader));
             ty += font.lineHeight + 1;
         }
 
@@ -937,9 +931,9 @@ public class MapConfigScreen extends Screen {
         }
         Component authorName = Component.literal("Tsutsutsuu");
         int authorNameX = authorX - 8 - font.width(authorName);
-        g.text(font, authorName, authorNameX, authorY + 1, withAlpha(COL_TEXT, tAuthor));
+        g.text(font, authorName, authorNameX, authorY + 1, withAlpha(VoxymapUi.TEXT, tAuthor));
         g.text(font, Component.translatable("voxymap.about.author"),
-                authorNameX, authorY + 11, withAlpha(COL_DIM, tAuthor));
+                authorNameX, authorY + 11, withAlpha(VoxymapUi.DIM, tAuthor));
 
         int fbY = baseY + layout.feedbackY();
         feedbackButtonY = fbY;
@@ -966,12 +960,12 @@ public class MapConfigScreen extends Screen {
         int dividerY = baseY + layout.linksLabelY() - 8;
         g.fill(x, dividerY, right, dividerY + 1, withAlpha(VoxymapUi.DIVIDER, tLinks));
         g.text(font, Component.translatable("voxymap.about.links"), x, baseY + layout.linksLabelY(),
-                withAlpha(COL_DIM, tLinks));
+                withAlpha(VoxymapUi.DIM, tLinks));
         Component license = Component.translatable("voxymap.about.license").copy()
                 .append(Component.literal("  ·  "))
                 .append(Component.translatable("voxymap.about.client"));
         g.text(font, license, right - font.width(license), baseY + layout.linksLabelY(),
-                withAlpha(COL_DIM, tLinks));
+                withAlpha(VoxymapUi.DIM, tLinks));
 
         int cols = layout.cols();
         int cellW = layout.cellW();
@@ -998,10 +992,10 @@ public class MapConfigScreen extends Screen {
                         32, 32, 32, 32, 32, 32);
             }
             g.text(font, Component.translatable(ABOUT_LINK_KEYS[i]), cellX + 40, cellY + 5,
-                    withAlpha(hovered ? VoxymapUi.TEXT_STRONG : COL_TEXT, cellT));
+                    withAlpha(hovered ? VoxymapUi.TEXT_STRONG : VoxymapUi.TEXT, cellT));
             String url = ABOUT_LINK_URLS[i].replaceFirst("^https?://", "");
             g.text(font, Component.literal(ellipsize(url, Math.max(24, cellW - 44))),
-                    cellX + 40, cellY + 17, withAlpha(COL_DIM, cellT));
+                    cellX + 40, cellY + 17, withAlpha(VoxymapUi.DIM, cellT));
         }
         g.disableScissor();
 
@@ -1067,17 +1061,17 @@ public class MapConfigScreen extends Screen {
         FeedbackBox box = feedbackBox();
         g.fill(0, 0, width, height, VoxymapUi.SCRIM);
         g.fill(box.x(), box.y(), box.x() + box.w(), box.y() + box.h(), VoxymapUi.PANEL_FLOATING);
-        g.fill(box.x(), box.y(), box.x() + box.w(), box.y() + 1, COL_ACCENT);
+        g.fill(box.x(), box.y(), box.x() + box.w(), box.y() + 1, VoxymapUi.ACCENT);
 
         Component title = Component.translatable("voxymap.feedback.title");
         g.text(font, title, box.x() + (box.w() - font.width(title)) / 2, box.y() + 10, VoxymapUi.ACCENT_TEXT);
         g.text(font, Component.literal(ellipsize(Component.translatable("voxymap.feedback.hint").getString(),
-                        box.textW())), box.x() + 12, box.y() + 24, COL_TEXT);
+                        box.textW())), box.x() + 12, box.y() + 24, VoxymapUi.TEXT);
         g.text(font, Component.literal(ellipsize(Component.translatable("voxymap.feedback.privacy").getString(),
-                        box.textW())), box.x() + 12, box.y() + 36, COL_DIM);
+                        box.textW())), box.x() + 12, box.y() + 36, VoxymapUi.DIM);
 
         g.fill(box.textX(), box.textY(), box.textX() + box.textW(), box.textY() + box.textH(), VoxymapUi.FIELD);
-        g.fill(box.textX(), box.textY(), box.textX() + box.textW(), box.textY() + 1, COL_BORDER);
+        g.fill(box.textX(), box.textY(), box.textX() + box.textW(), box.textY() + 1, VoxymapUi.BORDER_REST);
 
         if (feedbackInput != null) {
             // Window focus loss can clear the screen focus; reclaim it while the editor is open.
@@ -1096,21 +1090,21 @@ public class MapConfigScreen extends Screen {
         int pasteX = feedbackPasteX(box);
         int pasteY = box.checkY() - 3;
         drawSmallButton(g, pasteX, pasteY, 52, 16, Component.translatable("voxymap.feedback.paste"),
-                COL_BORDER, mouseX, mouseY);
+                VoxymapUi.BORDER_REST, mouseX, mouseY);
 
         String status = feedbackStatus;
         if (!status.isEmpty()) {
             int statusRight = box.sendX() - 8;
             g.text(font, Component.literal(ellipsize(status, Math.max(20, statusRight - box.x() - 12))),
-                    box.x() + 12, box.btnY() + 6, COL_DIM);
+                    box.x() + 12, box.btnY() + 6, VoxymapUi.DIM);
         }
 
         Component sendLabel = Component.translatable(feedbackSending
                 ? "voxymap.feedback.sending" : "voxymap.feedback.send");
         drawSmallButton(g, box.sendX(), box.btnY(), box.btnW(), box.btnH(), sendLabel,
-                COL_ACCENT, mouseX, mouseY);
+                VoxymapUi.ACCENT, mouseX, mouseY);
         drawSmallButton(g, box.closeX(), box.btnY(), box.btnW(), box.btnH(),
-                Component.translatable("voxymap.feedback.close"), COL_ACCENT, mouseX, mouseY);
+                Component.translatable("voxymap.feedback.close"), VoxymapUi.ACCENT, mouseX, mouseY);
     }
 
     private void handleFeedbackClick(int mx, int my) {
@@ -1294,13 +1288,13 @@ public class MapConfigScreen extends Screen {
 
         String name = Component.translatable("voxymap.config." + it.name()).getString();
         if (font.width(name) > maxW) name = ellipsize(name, maxW);
-        g.text(font, Component.literal(name), textX, y + 5, withAlpha(COL_TEXT, alpha));
+        g.text(font, Component.literal(name), textX, y + 5, withAlpha(VoxymapUi.TEXT, alpha));
 
         String desc = Component.translatable(it.descKey()).getString();
         if (desc.isEmpty() || maxW < 16) return;
         int descW = font.width(desc);
         if (descW <= maxW) {
-            g.text(font, Component.literal(desc), textX, y + 17, withAlpha(COL_DIM, alpha));
+            g.text(font, Component.literal(desc), textX, y + 17, withAlpha(VoxymapUi.DIM, alpha));
             return;
         }
         if (descClockNs == 0L) descClockNs = nowNs;
@@ -1308,8 +1302,8 @@ public class MapConfigScreen extends Screen {
         float seconds = (nowNs - descClockNs) / 1_000_000_000f;
         int shift = (int) (seconds * DESC_SPEED_PX_S % cycle);
         g.enableScissor(textX, y + 16, textRight, y + 16 + font.lineHeight + 1);
-        g.text(font, Component.literal(desc), textX - shift, y + 17, withAlpha(COL_DIM, alpha));
-        g.text(font, Component.literal(desc), textX - shift + cycle, y + 17, withAlpha(COL_DIM, alpha));
+        g.text(font, Component.literal(desc), textX - shift, y + 17, withAlpha(VoxymapUi.DIM, alpha));
+        g.text(font, Component.literal(desc), textX - shift + cycle, y + 17, withAlpha(VoxymapUi.DIM, alpha));
         g.disableScissor();
     }
 
@@ -1342,11 +1336,13 @@ public class MapConfigScreen extends Screen {
 
         if (it.options() != null) {
             String cur = String.valueOf(v);
+            Component curLabel = "uiTheme".equals(it.name())
+                    ? Component.translatable("voxymap.theme." + cur) : Component.literal(cur);
             int w = CONTROL_W, h = 14;
             int x = cx, y = cy - h / 2;
             g.fill(x, y, x + w, y + h, withAlpha(VoxymapUi.SURFACE_REST, alpha));
             g.fill(x, y, x + w, y + 1, withAlpha(VoxymapUi.BORDER_REST, alpha));
-            g.text(font, Component.literal(cur), x + (w - font.width(cur)) / 2, y + 3,
+            g.text(font, curLabel, x + (w - font.width(curLabel)) / 2, y + 3,
                     withAlpha(VoxymapUi.ACCENT_TEXT, alpha));
             return;
         }
@@ -1383,10 +1379,10 @@ public class MapConfigScreen extends Screen {
         if (editing == it) {
             String shown = editText + "_";
             g.fill(x - 2, y - 1, x + Math.max(font.width(shown), 24) + 2, y + 10,
-                    withAlpha(COL_SELECTED, alpha));
+                    withAlpha(VoxymapUi.ROW_SELECTED, alpha));
             g.text(font, Component.literal(shown), x, y, withAlpha(VoxymapUi.ACCENT_TEXT, alpha));
         } else {
-            g.text(font, Component.literal(text), x, y, withAlpha(COL_TEXT, alpha));
+            g.text(font, Component.literal(text), x, y, withAlpha(VoxymapUi.TEXT, alpha));
         }
     }
 }

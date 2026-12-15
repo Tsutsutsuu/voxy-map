@@ -244,22 +244,10 @@ public class MapScreen extends Screen implements WaypointUi.Host {
     // ---- theme: one accent colour, three interaction states ----
 
     /** normal buttons/panels: 75% */
-    private static final int COL_PANEL = VoxymapUi.A_REST;
     /** disabled: same 75%, darker colour */
-    private static final int COL_PANEL_OFF = VoxymapUi.A_DISABLED;
     /** modal dialog: 90% */
-    private static final int COL_PANEL_DIALOG = VoxymapUi.PANEL_FLOATING;
-    private static final int COL_BORDER = VoxymapUi.BORDER_REST;
-    private static final int COL_BORDER_OFF = VoxymapUi.BORDER_DISABLED;
-    private static final int COL_ACCENT = VoxymapUi.ACCENT;
     /** Selected / enabled tint: the same deep translucent blue as the dropdown selection. */
-    private static final int COL_SELECTED = VoxymapUi.A_SELECTED;
     /** Row hover behind the cursor inside menus. */
-    private static final int COL_ROW_HOVER = VoxymapUi.SURFACE_HOVER;
-    private static final int COL_TEXT = VoxymapUi.TEXT;
-    private static final int COL_TEXT_DIM = VoxymapUi.DIM;
-    private static final int COL_TEXT_OFF = VoxymapUi.DISABLED;
-    private static final int COL_WARN = VoxymapUi.WARNING;
 
     private static int lerpColor(int from, int to, float t) {
         t = Math.max(0f, Math.min(1f, t));
@@ -315,6 +303,7 @@ public class MapScreen extends Screen implements WaypointUi.Host {
 
     @Override
     protected void init() {
+        VoxymapUi.applyTheme(VoxyMapConfig.UI_THEME.get());
         hideHudForMap();
         ensureWaypointStore();
         // init() also runs when this screen is resumed from the config screen. The 3D camera and
@@ -833,13 +822,13 @@ public class MapScreen extends Screen implements WaypointUi.Host {
         pose.scale(scale, scale);
         int ty = 0;
         for (String l : left) {
-            g.text(font, l, 0, ty, COL_TEXT_DIM);
+            g.text(font, l, 0, ty, VoxymapUi.DIM);
             ty += lineH;
         }
         if (twoColumn) {
             ty = 0;
             for (String l : right) {
-                g.text(font, l, w1 + gap, ty, COL_TEXT_DIM);
+                g.text(font, l, w1 + gap, ty, VoxymapUi.DIM);
                 ty += lineH;
             }
         }
@@ -1067,12 +1056,12 @@ public class MapScreen extends Screen implements WaypointUi.Host {
         if (!data.isMapDimension()) {
             // Only the vanilla three are mapped; say so instead of showing an empty map.
             drawStatusLine(g, Component.translatable("voxymap.ui.unsupported_dimension"),
-                    24, COL_TEXT);
+                    24, VoxymapUi.TEXT);
             return;
         }
         if (data.isTile2DMode()) {
             if (!data.hasLiveStore()) {
-                drawStatusLine(g, Component.translatable("voxymap.ui.no_data"), 24, COL_TEXT);
+                drawStatusLine(g, Component.translatable("voxymap.ui.no_data"), 24, VoxymapUi.TEXT);
             }
             return;
         }
@@ -1083,7 +1072,7 @@ public class MapScreen extends Screen implements WaypointUi.Host {
                     : (data.getError().isEmpty()
                         ? Component.translatable("voxymap.ui.no_data")
                         : Component.literal(data.getError()));
-            drawStatusLine(g, msg, 24, COL_TEXT);
+            drawStatusLine(g, msg, 24, VoxymapUi.TEXT);
         }
     }
 
@@ -1180,7 +1169,7 @@ public class MapScreen extends Screen implements WaypointUi.Host {
         int pad = 4;
         g.fill(left, 8, left + panelW, 28, VoxymapUi.PLATE_HUD);
         if (textW <= panelW - pad * 2) {
-            g.centeredText(font, hint, left + panelW / 2, 8 + (20 - font.lineHeight) / 2 + 1, COL_TEXT);
+            g.centeredText(font, hint, left + panelW / 2, 8 + (20 - font.lineHeight) / 2 + 1, VoxymapUi.TEXT);
             return;
         }
         long elapsed = System.currentTimeMillis() - hintScrollStartMs;
@@ -1188,8 +1177,8 @@ public class MapScreen extends Screen implements WaypointUi.Host {
         int offset = (int) ((elapsed * 24L / 1000L) % period);
         g.enableScissor(left + pad, 8, left + panelW - pad, 28);
         int tx = left + pad - offset;
-        g.text(font, hint, tx, 8 + (20 - font.lineHeight) / 2 + 1, COL_TEXT, true);
-        g.text(font, hint, tx + period, 8 + (20 - font.lineHeight) / 2 + 1, COL_TEXT, true);
+        g.text(font, hint, tx, 8 + (20 - font.lineHeight) / 2 + 1, VoxymapUi.TEXT, true);
+        g.text(font, hint, tx + period, 8 + (20 - font.lineHeight) / 2 + 1, VoxymapUi.TEXT, true);
         g.disableScissor();
     }
 
@@ -1485,7 +1474,7 @@ public class MapScreen extends Screen implements WaypointUi.Host {
             int tx = width / 2 - tw / 2;
             // a faint plate keeps the text readable over bright terrain
             g.fill(tx - 5, height - 30, tx + tw + 5, height - 10, VoxymapUi.PLATE_HUD);
-            g.text(font, coords, tx, height - 30 + (20 - font.lineHeight) / 2 + 1, COL_TEXT, true);
+            g.text(font, coords, tx, height - 30 + (20 - font.lineHeight) / 2 + 1, VoxymapUi.TEXT, true);
         }
     }
 
@@ -1533,7 +1522,7 @@ public class MapScreen extends Screen implements WaypointUi.Host {
                 : hoverAmount("style", mouseX >= selX && mouseX <= selX + selW && mouseY >= selY && mouseY <= selY + 20);
         drawButton(g, selX, selY, selW, styleLabel, styleHov, !busy);
         g.text(font, Component.literal("v"), selX + selW - 14, selY + 6,
-                busy ? COL_TEXT_OFF : lerpColor(COL_TEXT_DIM, COL_TEXT, styleHov));
+                busy ? VoxymapUi.DISABLED : lerpColor(VoxymapUi.DIM, VoxymapUi.TEXT, styleHov));
         // 3D view toggle, left of the style selector
         Component d3 = Component.translatable("voxymap.ui.view3d");
         int d3w = font.width(d3) + 12;
@@ -1542,7 +1531,7 @@ public class MapScreen extends Screen implements WaypointUi.Host {
                 : hoverAmount("view3d", mouseX >= d3x && mouseX <= d3x + d3w && mouseY >= selY && mouseY <= selY + 20);
         drawButton(g, d3x, selY, d3w, d3, d3hov, !busy);
         if (view3d && !busy) {
-            g.fill(d3x, selY, d3x + d3w, selY + 1, COL_ACCENT);
+            g.fill(d3x, selY, d3x + d3w, selY + 1, VoxymapUi.ACCENT);
         }
         if (styleMenuT > 0.02f) {
             int rowH = 20;
@@ -1805,14 +1794,14 @@ public class MapScreen extends Screen implements WaypointUi.Host {
         g.fill(0, 0, width, height, VoxymapUi.SCRIM);
         g.fill(box.x(), box.y(), box.x() + box.w(), box.y() + box.h(), VoxymapUi.PANEL_FLOATING);
         g.fill(box.x(), box.y(), box.x() + box.w(), box.y() + 1, VoxymapUi.ACCENT);
-        g.centeredText(font, title, width / 2, box.y() + 10, COL_WARN);
+        g.centeredText(font, title, width / 2, box.y() + 10, VoxymapUi.WARNING);
         int ty = box.y() + 10 + font.lineHeight + 8;
         for (FormattedCharSequence line : box.lines()) {
-            g.text(font, line, width / 2 - font.width(line) / 2, ty, COL_TEXT);
+            g.text(font, line, width / 2 - font.width(line) / 2, ty, VoxymapUi.TEXT);
             ty += font.lineHeight;
         }
-        drawDialogButton(g, box.firstBtnX(), box.btnY(), box.btnW(), box.btnH(), copy, COL_ACCENT, mouseX, mouseY);
-        drawDialogButton(g, box.secondBtnX(), box.btnY(), box.btnW(), box.btnH(), close, COL_ACCENT, mouseX, mouseY);
+        drawDialogButton(g, box.firstBtnX(), box.btnY(), box.btnW(), box.btnH(), copy, VoxymapUi.ACCENT, mouseX, mouseY);
+        drawDialogButton(g, box.secondBtnX(), box.btnY(), box.btnW(), box.btnH(), close, VoxymapUi.ACCENT, mouseX, mouseY);
     }
 
     private DialogBox startNoticeBox() {
@@ -1865,31 +1854,31 @@ public class MapScreen extends Screen implements WaypointUi.Host {
         OversizeBox box = oversizeBox();
         boolean hasSafe = data.oversizeSafePixelBlocks > 0;
         g.fill(0, 0, width, height, VoxymapUi.SCRIM);
-        g.fill(box.x(), box.y(), box.x() + box.w(), box.y() + box.h(), COL_PANEL_DIALOG);
+        g.fill(box.x(), box.y(), box.x() + box.w(), box.y() + box.h(), VoxymapUi.PANEL_FLOATING);
         g.fill(box.x(), box.y(), box.x() + box.w(), box.y() + 1, VoxymapUi.ACCENT);
         g.centeredText(font, Component.translatable("voxymap.ui.oversize.title"),
-                width / 2, box.y() + 10, COL_WARN);
+                width / 2, box.y() + 10, VoxymapUi.WARNING);
         int ty = box.y() + 10 + font.lineHeight + 10;
         Component l1 = Component.translatable("voxymap.ui.oversize.line1",
                 String.format(java.util.Locale.ROOT, "%.2f", data.oversizePixels / 1e8),
                 String.format(java.util.Locale.ROOT, "%.2f", data.oversizeLimit / 1e8));
-        g.centeredText(font, l1, width / 2, ty, COL_TEXT);
+        g.centeredText(font, l1, width / 2, ty, VoxymapUi.TEXT);
         ty += font.lineHeight + 2;
-        g.centeredText(font, Component.translatable("voxymap.ui.oversize.line2"), width / 2, ty, COL_TEXT_DIM);
+        g.centeredText(font, Component.translatable("voxymap.ui.oversize.line2"), width / 2, ty, VoxymapUi.DIM);
         ty += font.lineHeight + 2;
-        g.centeredText(font, Component.translatable("voxymap.ui.oversize.line3"), width / 2, ty, COL_TEXT_DIM);
+        g.centeredText(font, Component.translatable("voxymap.ui.oversize.line3"), width / 2, ty, VoxymapUi.DIM);
         if (!hasSafe) {
             ty += font.lineHeight + 2;
             g.centeredText(font, Component.translatable("voxymap.ui.oversize.noSafe"),
-                    width / 2, ty, COL_WARN);
+                    width / 2, ty, VoxymapUi.WARNING);
         }
         if (hasSafe) {
             drawDialogButton(g, box.firstBtnX(), box.btnY(), box.btnW(), box.btnH(),
-                    Component.translatable("voxymap.ui.oversize.safe"), COL_ACCENT, mouseX, mouseY);
+                    Component.translatable("voxymap.ui.oversize.safe"), VoxymapUi.ACCENT, mouseX, mouseY);
         }
         int forceX = hasSafe ? box.secondBtnX() : box.x() + (box.w() - box.btnW()) / 2;
         drawDialogButton(g, forceX, box.btnY(), box.btnW(), box.btnH(),
-                Component.translatable("voxymap.ui.oversize.force"), COL_WARN, mouseX, mouseY);
+                Component.translatable("voxymap.ui.oversize.force"), VoxymapUi.WARNING, mouseX, mouseY);
     }
 
     // ---- UI scale must not change anything except UI size and label text ----
@@ -2006,38 +1995,38 @@ public class MapScreen extends Screen implements WaypointUi.Host {
     private void drawLodWarning(GuiGraphicsExtractor g, int mouseX, int mouseY) {
         DialogBox box = dialogBox();
         g.fill(0, 0, width, height, VoxymapUi.SCRIM);
-        g.fill(box.x(), box.y(), box.x() + box.w(), box.y() + box.h(), COL_PANEL_DIALOG);
+        g.fill(box.x(), box.y(), box.x() + box.w(), box.y() + box.h(), VoxymapUi.PANEL_FLOATING);
         g.fill(box.x(), box.y(), box.x() + box.w(), box.y() + 1, VoxymapUi.ACCENT);
         g.centeredText(font, Component.translatable("voxymap.ui.lodWarning.title"),
-                width / 2, box.y() + 10, COL_WARN);
+                width / 2, box.y() + 10, VoxymapUi.WARNING);
         int ty = box.y() + 10 + font.lineHeight + 8;
         for (FormattedCharSequence line : box.lines()) {
-            g.text(font, line, width / 2 - font.width(line) / 2, ty, COL_TEXT);
+            g.text(font, line, width / 2 - font.width(line) / 2, ty, VoxymapUi.TEXT);
             ty += font.lineHeight;
         }
         drawDialogButton(g, box.firstBtnX(), box.btnY(), box.btnW(), box.btnH(),
-                Component.translatable("voxymap.ui.lodWarning.refreshNow"), COL_WARN, mouseX, mouseY);
+                Component.translatable("voxymap.ui.lodWarning.refreshNow"), VoxymapUi.WARNING, mouseX, mouseY);
         drawDialogButton(g, box.secondBtnX(), box.btnY(), box.btnW(), box.btnH(),
-                Component.translatable("voxymap.ui.lodWarning.wait"), COL_ACCENT, mouseX, mouseY);
+                Component.translatable("voxymap.ui.lodWarning.wait"), VoxymapUi.ACCENT, mouseX, mouseY);
     }
 
     /** Early-development notice with a permanent "don't show again" option. */
     private void drawStartNotice(GuiGraphicsExtractor g, int mouseX, int mouseY) {
         DialogBox box = startNoticeBox();
         g.fill(0, 0, width, height, VoxymapUi.SCRIM);
-        g.fill(box.x(), box.y(), box.x() + box.w(), box.y() + box.h(), COL_PANEL_DIALOG);
+        g.fill(box.x(), box.y(), box.x() + box.w(), box.y() + box.h(), VoxymapUi.PANEL_FLOATING);
         g.fill(box.x(), box.y(), box.x() + box.w(), box.y() + 1, VoxymapUi.ACCENT);
         g.centeredText(font, Component.translatable("voxymap.ui.startNotice.title"),
-                width / 2, box.y() + 10, COL_ACCENT);
+                width / 2, box.y() + 10, VoxymapUi.ACCENT);
         int ty = box.y() + 10 + font.lineHeight + 8;
         for (FormattedCharSequence line : box.lines()) {
-            g.text(font, line, width / 2 - font.width(line) / 2, ty, COL_TEXT);
+            g.text(font, line, width / 2 - font.width(line) / 2, ty, VoxymapUi.TEXT);
             ty += font.lineHeight;
         }
         drawDialogButton(g, box.firstBtnX(), box.btnY(), box.btnW(), box.btnH(),
-                Component.translatable("voxymap.ui.startNotice.dontShow"), COL_ACCENT, mouseX, mouseY);
+                Component.translatable("voxymap.ui.startNotice.dontShow"), VoxymapUi.ACCENT, mouseX, mouseY);
         drawDialogButton(g, box.secondBtnX(), box.btnY(), box.btnW(), box.btnH(),
-                Component.translatable("voxymap.ui.startNotice.ok"), COL_ACCENT, mouseX, mouseY);
+                Component.translatable("voxymap.ui.startNotice.ok"), VoxymapUi.ACCENT, mouseX, mouseY);
     }
 
     private void dismissStartNotice(boolean neverShow) {
@@ -2808,7 +2797,7 @@ public class MapScreen extends Screen implements WaypointUi.Host {
         int tx = width / 2 - tw / 2;
         int ty = NOTIFY_Y;
         g.fill(tx - 5, ty - 3, tx + tw + 5, ty + font.lineHeight + 3, withAlpha(VoxymapUi.PLATE_HUD, alpha));
-        g.text(font, notifyText, tx, ty, withAlpha(COL_TEXT, alpha), true);
+        g.text(font, notifyText, tx, ty, withAlpha(VoxymapUi.TEXT, alpha), true);
     }
 
     /**

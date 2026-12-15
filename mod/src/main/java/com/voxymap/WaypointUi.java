@@ -33,8 +33,6 @@ public final class WaypointUi {
         void waypointNameFocusChanged(EditBox widget, boolean focused);
     }
 
-    private static final int COL_BADGE_XAERO = VoxymapUi.XAERO;
-    private static final int COL_BADGE_BUILTIN = VoxymapUi.ACCENT_TEXT;
 
     private static final int HEADER_H = 24;
     private static final int PAD = 8;
@@ -962,7 +960,7 @@ public final class WaypointUi {
             if (XaeroWaypoints.installed() && !XaeroWaypoints.available()) {
                 String hint = ellipsize(font, tr("voxymap.waypoints.xaeroUnavailable").getString(), bodyW - 12);
                 g.text(font, Component.literal(hint), bodyX + (bodyW - font.width(hint)) / 2,
-                        bodyY + Math.max(26, bodyH / 2 + 4), VoxymapUi.withAlpha(COL_BADGE_XAERO, fade));
+                        bodyY + Math.max(26, bodyH / 2 + 4), VoxymapUi.withAlpha(VoxymapUi.XAERO, fade));
             }
         } else {
             for (int i = scroll; i < rows.size() && i < rowY.length; i++) {
@@ -988,13 +986,13 @@ public final class WaypointUi {
                 // get the 1 px amber outline around the whole dot (matching the map's Xaero ring);
                 // built-in entries stay unoutlined. The selection stripe above is always blue.
                 if (row.xaero) {
-                    g.fill(dotX - 1, dotY - 1, dotX + 10, dotY + 10, VoxymapUi.withAlpha(COL_BADGE_XAERO, rowT));
+                    g.fill(dotX - 1, dotY - 1, dotX + 10, dotY + 10, VoxymapUi.withAlpha(VoxymapUi.XAERO, rowT));
                 }
                 g.fill(dotX, dotY, dotX + 9, dotY + 9, VoxymapUi.withAlpha(0xB0000000, rowT));
                 int dotRgb = row.visible ? row.rgb : VoxymapUi.lerpColor(row.rgb, 0x0B1018, 0.45f) & 0xFFFFFF;
                 g.fill(dotX + 1, dotY + 1, dotX + 8, dotY + 8, VoxymapUi.withAlpha(0xFF000000 | dotRgb, rowT));
                 String badgeLabel = (row.xaero ? tr("voxymap.waypoints.badge.xaero") : tr("voxymap.waypoints.badge.builtin")).getString();
-                int badgeColor = row.xaero ? COL_BADGE_XAERO : COL_BADGE_BUILTIN;
+                int badgeColor = row.xaero ? VoxymapUi.XAERO : VoxymapUi.ACCENT_TEXT;
                 int badgeBg = row.xaero ? VoxymapUi.BADGE_XAERO_BG : VoxymapUi.BADGE_BUILTIN_BG;
                 int badgeW = font.width(badgeLabel) + 8;
                 int badgeX = bodyX + bodyW - 5 - badgeW;

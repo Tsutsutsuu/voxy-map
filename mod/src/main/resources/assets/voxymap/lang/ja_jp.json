@@ -332,5 +332,12 @@
   "voxymap.ui.dataNotice.readFailed.title": "Voxy data cannot be read",
   "voxymap.ui.dataNotice.readFailed.message": "You are in a vanilla dimension (%s). Voxy storage was found, but reading it failed: %s.\n\nVoxy Map never modifies or deletes your Voxy data. This is usually caused by a version mismatch, a damaged database or another process using it.\n\nDiagnostics:\n1. Make sure Voxy and Voxy Map both match your game and loader version; fully restart the game and try again.\n2. Check logs/latest.log for errors containing [voxymap], Voxy or RocksDB; make sure no other program is using the save directory.\n3. Back up the whole voxy folder first. If it still fails, keep your original data and send the log and diagnostics to the author.",
   "voxymap.ui.dataNotice.locate.title": "Cannot locate Voxy storage",
-  "voxymap.ui.dataNotice.locate.message": "Voxy is installed, but the current save or dimension (%s) cannot be mapped to its Voxy data directory.\n\nThis may be because this Voxy build lacks the WorldIdentifier API, or because several candidate world directories exist and none can be selected safely.\n\nDiagnostics:\n1. Check that Voxy matches your game and loader. Single-player: check <save>/voxy/. Multiplayer: check <game dir>/.voxy/saves/<server address>/.\n2. Normally the current world/server folder should contain <worldId>/storage. Back up the voxy folder, then check for leftover folders from old worlds or server addresses.\n3. Check logs/latest.log for [voxymap] worldId / dirs lines, and send the diagnostics to the author."
+  "voxymap.ui.dataNotice.locate.message": "Voxy is installed, but the current save or dimension (%s) cannot be mapped to its Voxy data directory.\n\nThis may be because this Voxy build lacks the WorldIdentifier API, or because several candidate world directories exist and none can be selected safely.\n\nDiagnostics:\n1. Check that Voxy matches your game and loader. Single-player: check <save>/voxy/. Multiplayer: check <game dir>/.voxy/saves/<server address>/.\n2. Normally the current world/server folder should contain <worldId>/storage. Back up the voxy folder, then check for leftover folders from old worlds or server addresses.\n3. Check logs/latest.log for [voxymap] worldId / dirs lines, and send the diagnostics to the author.",
+  "voxymap.config.uiTheme": "UI palette",
+  "voxymap.config.desc.uiTheme": "Switch the palette used by the map and config screens; Graphite is the default.",
+  "voxymap.theme.azure": "Azure",
+  "voxymap.theme.teal": "Teal",
+  "voxymap.theme.violet": "Violet",
+  "voxymap.theme.voxygreen": "Voxy Green",
+  "voxymap.theme.graphite": "Graphite"
 }
