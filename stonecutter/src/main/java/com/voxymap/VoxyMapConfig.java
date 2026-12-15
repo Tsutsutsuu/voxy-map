@@ -203,7 +203,7 @@ public final class VoxyMapConfig {
     public static final Value<Boolean> ICON_BUTTONS = new Value<>("iconButtons", true);
     /** Draw built-in waypoints in the world through Xaero's in-world renderer when Xaero is installed. */
     public static final Value<Boolean> VOXY_WAYPOINTS_IN_WORLD = new Value<>("voxyWaypointsInWorld", true);
-    /** Master switch for all waypoints drawn by Voxy Map (built-in map/world and Xaero map layers). Never touches Xaero's own world renderer. */
+    /** Initial waypoint-layer visibility for newly created world UI state; each world then stores its own value from the waypoint manager toggle. */
     public static final Value<Boolean> SHOW_WAYPOINTS = new Value<>("showWaypoints", true);
     /** UI palette id; see VoxymapUi.THEME_IDS. Missing/unknown values fall back to graphite. */
     public static final Value<String> UI_THEME = new Value<>("uiTheme", "graphite");

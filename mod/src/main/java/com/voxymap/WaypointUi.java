@@ -524,8 +524,7 @@ public final class WaypointUi {
                 saveEdit();
                 break;
             case ACT_TOGGLE_WAYPOINTS:
-                VoxyMapConfig.SHOW_WAYPOINTS.set(!VoxyMapConfig.SHOW_WAYPOINTS.get());
-                VoxyMapConfig.save();
+                MapData.INSTANCE.setShowWaypoints(!MapData.INSTANCE.showWaypoints());
                 error = "";
                 break;
             default:
@@ -1128,7 +1127,7 @@ public final class WaypointUi {
 
     /** Fixed-label B-class toggle: blue when shown, neutral grey when off — same normal surface brightness. */
     private void drawWaypointToggle(GuiGraphicsExtractor g, Font font, Btn b, float hover, float fade) {
-        boolean on = VoxyMapConfig.SHOW_WAYPOINTS.get();
+        boolean on = MapData.INSTANCE.showWaypoints();
         int fill = on ? VoxymapUi.lerpColor(VoxymapUi.SURFACE_SELECTED, VoxymapUi.SURFACE_PRESSED, hover * 0.8f)
                 : VoxymapUi.lerpColor(VoxymapUi.SURFACE_REST, VoxymapUi.SURFACE_HOVER, hover);
         int edge = on ? VoxymapUi.lerpColor(VoxymapUi.ACCENT, VoxymapUi.ACCENT_BRIGHT, hover)

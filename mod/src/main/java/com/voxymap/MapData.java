@@ -152,6 +152,9 @@ public final class MapData {
     private volatile boolean biomeOverlay;
     private volatile boolean renderDistanceOverlay;
     private volatile boolean contourOverlay;
+    /** Per-world visibility of Voxy Map waypoint layers; initialized from the config default once. */
+    private volatile boolean showWaypoints;
+    private Level uiStateLevel;
     /** Per-world map scale: 1..8 blocks per pixel (1:1 to 1:8). */
     private volatile int mapScale = 1;
     /** Per-world zoom level, restored on reopen when rememberZoom is on. */
@@ -996,6 +999,18 @@ public final class MapData {
         requestColorRerender();
     }
 
+    /** Whether the current world shows Voxy Map waypoint layers (per-world, persisted). */
+    public boolean showWaypoints() {
+        return showWaypoints;
+    }
+
+    /** Toggles the Voxy Map waypoint layers for the current world only and persists state.properties. */
+    public void setShowWaypoints(boolean value) {
+        if (showWaypoints == value) return;
+        showWaypoints = value;
+        saveUiState();
+    }
+
     public void setBiomeOverlay(boolean value) {
         if (value && !biomeOverlay && isTile2DMode()) {
             invalidateTileBiomeCache();
@@ -1079,6 +1094,17 @@ public final class MapData {
                     if (distance != null) renderDistanceOverlay = Boolean.parseBoolean(distance);
                     String contours = props.getProperty("contours");
                     if (contours != null) contourOverlay = Boolean.parseBoolean(contours);
+                    boolean freezeShowWaypoints = false;
+                    String showWp = props.getProperty("showWaypoints");
+                    if (showWp != null) {
+                        showWaypoints = Boolean.parseBoolean(showWp);
+                    } else {
+                        // Existing world from before this field existed: take the current config
+                        // value once, then freeze it in this world's state file so changing the
+                        // "default for new worlds" option can never alter an existing save.
+                        showWaypoints = VoxyMapConfig.SHOW_WAYPOINTS.get();
+                        freezeShowWaypoints = true;
+                    }
                     String scale = props.getProperty("mapScale");
                     if (scale != null) {
                         try {
@@ -1109,12 +1135,16 @@ public final class MapData {
                     } else {
                         zoom = VoxyMapConfig.DEFAULT_ZOOM.get();
                     }
+                    if (freezeShowWaypoints) saveUiState();
                     return;
                 } catch (Throwable ignored) {
                 }
             }
         }
         applyConfiguredDefaults();
+        // First map use of a new world: persist the configured initial defaults, including the
+        // waypoint-layer value, so later config changes stay "new world defaults" only.
+        saveUiState();
     }
 
     private void applyConfiguredDefaults() {
@@ -1128,6 +1158,7 @@ public final class MapData {
         biomeOverlay = VoxyMapConfig.SHOW_BIOMES.get();
         renderDistanceOverlay = VoxyMapConfig.SHOW_RENDER_DISTANCE.get();
         contourOverlay = VoxyMapConfig.DRAW_CONTOURS.get();
+        showWaypoints = VoxyMapConfig.SHOW_WAYPOINTS.get();
         mapScale = VoxyMapConfig.MAP_SCALE.get();
         zoom = VoxyMapConfig.DEFAULT_ZOOM.get();
     }
@@ -1138,11 +1169,13 @@ public final class MapData {
      * world's values before the async map build had a chance to load them.
      */
     public void loadCurrentWorldUiState() {
-        // already loaded for this world (map reopened, window resized, back from the config screen)
-        if (lastStorage != null) return;
         if (!isMapDimension()) return;
+        Level level = Minecraft.getInstance().level;
+        uiStateLevel = level;
         Path storage = findStorage();
         if (storage == null) return;
+        // Already loaded for this dimension (map reopened, window resized, back from config).
+        if (storage.equals(lastStorage)) return;
         lastStorage = storage;
         loadUiState();
     }
@@ -1158,6 +1191,7 @@ public final class MapData {
             props.setProperty("biomes", Boolean.toString(biomeOverlay));
             props.setProperty("renderDistance", Boolean.toString(renderDistanceOverlay));
             props.setProperty("contours", Boolean.toString(contourOverlay));
+            props.setProperty("showWaypoints", Boolean.toString(showWaypoints));
             props.setProperty("mapScale", Integer.toString(mapScale));
             props.setProperty("view3d", Boolean.toString(view3d));
             if (view3dCameraSaved) {
@@ -1447,6 +1481,7 @@ public final class MapData {
         allowOversize = false;
         // do not persist per-world UI state until the new world's storage is known
         lastStorage = null;
+        uiStateLevel = null;
         error = "";
         progress = -1;
         biomeKeyCache.clear();
@@ -2694,6 +2729,9 @@ public final class MapData {
             return;
         }
         overworldActive = true;
+        // Load the saved per-world UI state even before the map screen is opened: the in-world
+        // waypoint bridge needs showWaypoints, and end-of-tick is early enough for world rendering.
+        if (uiStateLevel != mc.level) loadCurrentWorldUiState();
         // the "blocks" style resolves biome colours from the world's biome registry; 26.2 keeps it
         // per-world, so cache it here (client thread) before the tint tables are rebuilt on a worker
         try {
@@ -6159,7 +6197,6 @@ public final class MapData {
 
 
 }
-
 
 
 

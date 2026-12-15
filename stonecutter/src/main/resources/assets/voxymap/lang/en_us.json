@@ -339,5 +339,7 @@
   "voxymap.theme.teal": "Teal",
   "voxymap.theme.violet": "Violet",
   "voxymap.theme.voxygreen": "Voxy Green",
-  "voxymap.theme.graphite": "Graphite"
+  "voxymap.theme.graphite": "Graphite",
+  "voxymap.config.showWaypoints": "Show waypoints by default in new worlds",
+  "voxymap.config.desc.showWaypoints": "Initial default for new saves only. Each save stores its own switch in the waypoint manager bottom bar; changing this does not affect existing saves."
 }

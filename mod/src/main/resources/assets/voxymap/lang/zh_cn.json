@@ -339,5 +339,7 @@
   "voxymap.theme.teal": "青碧",
   "voxymap.theme.violet": "暮紫",
   "voxymap.theme.voxygreen": "Voxy 绿",
-  "voxymap.theme.graphite": "石墨"
+  "voxymap.theme.graphite": "石墨",
+  "voxymap.config.showWaypoints": "新世界默认显示路径点",
+  "voxymap.config.desc.showWaypoints": "仅作为新存档的初始默认值。当前存档的显示开关在路径点管理器底栏单独保存，不随此项改变。"
 }

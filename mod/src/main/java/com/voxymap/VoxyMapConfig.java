@@ -214,7 +214,7 @@ public final class VoxyMapConfig {
                 .define("voxyWaypointLabels", true), true);
         VOXY_WAYPOINTS_IN_WORLD = new Value<>(b.comment("Show built-in waypoints in the world through Xaero's in-world renderer (requires Xaero's Minimap; read-only)")
                 .define("voxyWaypointsInWorld", true), true);
-        SHOW_WAYPOINTS = new Value<>(b.comment("Master switch for Voxy Map waypoint display (map, 3D view and built-in world overlay); does not hide Xaero's own in-world waypoints")
+        SHOW_WAYPOINTS = new Value<>(b.comment("Default Voxy Map waypoint visibility for new worlds only; each world stores its own switch in the waypoint manager, and Xaero's own in-world waypoints are never hidden")
                 .define("showWaypoints", true), true);
         BIOME_LABEL_MIN_AREA = new Value<>(b.comment("Minimum biome region area (map pixels) needed to show its name")
                 .defineInRange("biomeLabelMinArea", 600, 1, 5000), 600);

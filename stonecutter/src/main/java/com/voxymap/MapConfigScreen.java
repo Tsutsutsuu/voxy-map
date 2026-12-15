@@ -146,6 +146,7 @@ public class MapConfigScreen extends Screen {
         add(Group.MAP, "biomeLabelBackground", VoxyMapConfig.BIOME_LABEL_BACKGROUND, 0, 0, null);
         add(Group.MAP, "biomeLabelMinArea", VoxyMapConfig.BIOME_LABEL_MIN_AREA, 1, 5000, null);
         section(Group.MAP, "voxymap.config.section.waypoints");
+        add(Group.MAP, "showWaypoints", VoxyMapConfig.SHOW_WAYPOINTS, 0, 0, null);
         add(Group.MAP, "voxyWaypoints", VoxyMapConfig.VOXY_WAYPOINTS, 0, 0, null);
         add(Group.MAP, "voxyWaypointsInWorld", VoxyMapConfig.VOXY_WAYPOINTS_IN_WORLD, 0, 0, null);
         add(Group.MAP, "voxyWaypointLabels", VoxyMapConfig.VOXY_WAYPOINT_LABELS, 0, 0, null);
