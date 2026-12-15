@@ -513,7 +513,8 @@ public final class WaypointUi {
                 openEditSelected();
                 break;
             case ACT_DELETE:
-                askDeleteSelected();
+                if (mode == Mode.CONFIRM_DELETE) deleteConfirmed();
+                else askDeleteSelected();
                 break;
             case ACT_TELEPORT:
                 teleportSelected();
