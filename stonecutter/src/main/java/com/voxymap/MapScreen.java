@@ -2082,7 +2082,7 @@ public class MapScreen extends Screen implements WaypointUi.Host {
             int menuX = width - 8 - menuW;
             int menuY = selY + 24;
             g.fill(menuX, menuY, menuX + menuW, menuY + MapStyles.NAMES.length * rowH + 4,
-                    withAlpha(VoxymapUi.PANEL_FLOATING, Math.min(1f, styleMenuT * 1.35f)));
+                    withAlpha(VoxymapUi.A_REST, Math.min(1f, styleMenuT * 1.35f)));
             g.fill(menuX, menuY, menuX + menuW, menuY + 1,
                     withAlpha(VoxymapUi.ACCENT, Math.min(1f, styleMenuT * 1.35f)));
             for (int k = 0; k < MapStyles.NAMES.length; k++) {
@@ -2095,10 +2095,10 @@ public class MapScreen extends Screen implements WaypointUi.Host {
                         && mouseY >= ry && mouseY <= ry + rowH;
                 float rowHov = hoverAmount(STYLE_HOVER_KEYS[k], rowHover);
                 if (selected) {
-                    g.fill(menuX, ry, menuX + menuW, ry + rowH, withAlpha(VoxymapUi.SURFACE_SELECTED, rowT));
+                    g.fill(menuX, ry, menuX + menuW, ry + rowH, withAlpha(VoxymapUi.A_SELECTED, rowT));
                 } else if (rowHov > 0.01f) {
                     g.fill(menuX, ry, menuX + menuW, ry + rowH,
-                            withAlpha(lerpColor(VoxymapUi.PANEL_BASE, VoxymapUi.SURFACE_HOVER, rowHov), rowT));
+                            withAlpha(lerpColor(VoxymapUi.A_REST, VoxymapUi.A_HOVER, rowHov), rowT));
                 }
                 int rowColor = busy ? VoxymapUi.DISABLED
                         : (selected ? VoxymapUi.ACCENT_TEXT : lerpColor(VoxymapUi.TEXT, VoxymapUi.TEXT_STRONG, rowHov));
@@ -2786,7 +2786,7 @@ public class MapScreen extends Screen implements WaypointUi.Host {
         int y = Math.min(menuY, height - h - 4);
         float t = contextMenuT;
         // panel fades in with its rows
-        g.fill(x, y, x + w, y + h, withAlpha(VoxymapUi.PANEL_FLOATING, Math.min(1f, t * 1.35f)));
+        g.fill(x, y, x + w, y + h, withAlpha(VoxymapUi.A_REST, Math.min(1f, t * 1.35f)));
         g.fill(x, y, x + w, y + 1, withAlpha(VoxymapUi.ACCENT, Math.min(1f, t * 1.35f)));
         int row = 0;
         drawMenuRow(g, x, y + 2 + rowH * row++, w, rowH, copy, "ctx:copy", mouseX, mouseY, rowAlpha(t, 0));
@@ -2814,7 +2814,7 @@ public class MapScreen extends Screen implements WaypointUi.Host {
         float hov = hoverAmount(hoverKey, hovered);
         if (hov > 0.01f) {
             g.fill(x, y, x + w, y + rowH,
-                    withAlpha(lerpColor(VoxymapUi.PANEL_BASE, VoxymapUi.SURFACE_HOVER, hov), alpha));
+                    withAlpha(lerpColor(VoxymapUi.A_REST, VoxymapUi.A_HOVER, hov), alpha));
         }
         g.text(font, label, x + 8, y + 6, withAlpha(lerpColor(VoxymapUi.TEXT, VoxymapUi.TEXT_STRONG, hov), alpha));
     }
