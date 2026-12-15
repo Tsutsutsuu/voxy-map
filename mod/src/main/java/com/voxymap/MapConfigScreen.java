@@ -132,16 +132,16 @@ public class MapConfigScreen extends Screen {
         super(Component.translatable("voxymap.ui.config"));
         this.parent = parent;
         section(Group.GENERAL, "voxymap.config.section.interface");
+        add(Group.GENERAL, "uiTheme", VoxyMapConfig.UI_THEME, 0, 0, VoxymapUi.THEME_IDS);
+        add(Group.GENERAL, "iconButtons", VoxyMapConfig.ICON_BUTTONS, 0, 0, null);
         add(Group.GENERAL, "showCoordinates", VoxyMapConfig.SHOW_COORDINATES, 0, 0, null);
         add(Group.GENERAL, "showHint", VoxyMapConfig.SHOW_HINT, 0, 0, null);
         add(Group.GENERAL, "hideHud", VoxyMapConfig.HIDE_HUD, 0, 0, null);
         add(Group.GENERAL, "showStartNotice", VoxyMapConfig.SHOW_START_NOTICE, 0, 0, null);
-        add(Group.GENERAL, "iconButtons", VoxyMapConfig.ICON_BUTTONS, 0, 0, null);
-        add(Group.GENERAL, "uiTheme", VoxyMapConfig.UI_THEME, 0, 0, VoxymapUi.THEME_IDS);
         section(Group.GENERAL, "voxymap.config.section.interaction");
-        add(Group.GENERAL, "teleportEnabled", VoxyMapConfig.TELEPORT_ENABLED, 0, 0, null);
         add(Group.GENERAL, "defaultZoom", VoxyMapConfig.DEFAULT_ZOOM, 0.04, 8.0, null);
         add(Group.GENERAL, "rememberZoom", VoxyMapConfig.REMEMBER_ZOOM, 0, 0, null);
+        add(Group.GENERAL, "teleportEnabled", VoxyMapConfig.TELEPORT_ENABLED, 0, 0, null);
         add(Group.GENERAL, "arrowStyle", VoxyMapConfig.ARROW_STYLE, 0, 0, new String[]{"clean", "classic"});
 
         section(Group.MAP, "voxymap.config.section.terrainColor");
@@ -149,63 +149,61 @@ public class MapConfigScreen extends Screen {
         add(Group.MAP, "biomeColors", VoxyMapConfig.BIOME_COLORS, 0, 0, null);
         add(Group.MAP, "adaptiveColorRamp", VoxyMapConfig.ADAPTIVE_COLOR_RAMP, 0, 0, null);
         add(Group.MAP, "landMaxRamp", VoxyMapConfig.MIN_MAX_RAMP, 0, 0, null);
+        section(Group.MAP, "voxymap.config.section.overlaysLabels");
+        add(Group.MAP, "showBiomes", VoxyMapConfig.SHOW_BIOMES, 0, 0, null);
+        add(Group.MAP, "showRenderDistance", VoxyMapConfig.SHOW_RENDER_DISTANCE, 0, 0, null);
+        add(Group.MAP, "biomeLabelBackground", VoxyMapConfig.BIOME_LABEL_BACKGROUND, 0, 0, null);
+        add(Group.MAP, "biomeLabelMinArea", VoxyMapConfig.BIOME_LABEL_MIN_AREA, 1, 5000, null);
+        section(Group.MAP, "voxymap.config.section.waypoints");
+        add(Group.MAP, "voxyWaypoints", VoxyMapConfig.VOXY_WAYPOINTS, 0, 0, null);
+        add(Group.MAP, "voxyWaypointsInWorld", VoxyMapConfig.VOXY_WAYPOINTS_IN_WORLD, 0, 0, null);
+        add(Group.MAP, "voxyWaypointLabels", VoxyMapConfig.VOXY_WAYPOINT_LABELS, 0, 0, null);
+        section(Group.MAP, "voxymap.config.section.xaero");
+        add(Group.MAP, "xaeroWaypoints", VoxyMapConfig.XAERO_WAYPOINTS, 0, 0, null);
+        add(Group.MAP, "xaeroWaypointLabels", VoxyMapConfig.XAERO_WAYPOINT_LABELS, 0, 0, null);
+        section(Group.MAP, "voxymap.config.section.contours");
+        add(Group.MAP, "contourDensity", VoxyMapConfig.CONTOUR_DENSITY, 1, 24, null);
+        add(Group.MAP, "minContourArea", VoxyMapConfig.MIN_CONTOUR_AREA, 0, 1000, null);
         section(Group.MAP, "voxymap.config.section.mapLighting");
         add(Group.MAP, "drawHillshade", VoxyMapConfig.DRAW_HILLSHADE, 0, 0, null);
         add(Group.MAP, "lightStrength", VoxyMapConfig.LIGHT_STRENGTH, 0, 100, null);
         add(Group.MAP, "lightAmbient", VoxyMapConfig.LIGHT_AMBIENT, 0, 100, null);
         section(Group.MAP, "voxymap.config.section.waterPost");
         add(Group.MAP, "drawWaterDepth", VoxyMapConfig.DRAW_WATER_DEPTH, 0, 0, null);
+        add(Group.MAP, "autoSeaLevel", VoxyMapConfig.AUTO_SEA_LEVEL, 0, 0, null);
+        add(Group.MAP, "seaLevelOverride", VoxyMapConfig.SEA_LEVEL_OVERRIDE, -2048, 2048, null);
         add(Group.MAP, "waterBlur", VoxyMapConfig.WATER_BLUR, 0, 0, null);
         add(Group.MAP, "waterBlurRadius", VoxyMapConfig.WATER_BLUR_RADIUS, 1, 16, null);
         add(Group.MAP, "waterBlurPasses", VoxyMapConfig.WATER_BLUR_PASSES, 1, 5, null);
-        add(Group.MAP, "autoSeaLevel", VoxyMapConfig.AUTO_SEA_LEVEL, 0, 0, null);
-        add(Group.MAP, "seaLevelOverride", VoxyMapConfig.SEA_LEVEL_OVERRIDE, -2048, 2048, null);
-        section(Group.MAP, "voxymap.config.section.contours");
-        add(Group.MAP, "contourDensity", VoxyMapConfig.CONTOUR_DENSITY, 1, 24, null);
-        add(Group.MAP, "minContourArea", VoxyMapConfig.MIN_CONTOUR_AREA, 0, 1000, null);
         section(Group.MAP, "voxymap.config.section.terrainProcessing");
         add(Group.MAP, "denoise", VoxyMapConfig.DENOISE, 0, 0, null);
         add(Group.MAP, "fillHoles", VoxyMapConfig.FILL_HOLES, 0, 0, null);
         add(Group.MAP, "ignorePlantHeight", VoxyMapConfig.IGNORE_PLANT_HEIGHT, 0, 0, null);
-        section(Group.MAP, "voxymap.config.section.waypoints");
-	add(Group.MAP, "voxyWaypoints", VoxyMapConfig.VOXY_WAYPOINTS, 0, 0, null);
-	add(Group.MAP, "voxyWaypointsInWorld", VoxyMapConfig.VOXY_WAYPOINTS_IN_WORLD, 0, 0, null);
-	add(Group.MAP, "voxyWaypointLabels", VoxyMapConfig.VOXY_WAYPOINT_LABELS, 0, 0, null);
-        section(Group.MAP, "voxymap.config.section.xaero");
-        add(Group.MAP, "xaeroWaypoints", VoxyMapConfig.XAERO_WAYPOINTS, 0, 0, null);
-        add(Group.MAP, "xaeroWaypointLabels", VoxyMapConfig.XAERO_WAYPOINT_LABELS, 0, 0, null);
-        section(Group.MAP, "voxymap.config.section.overlaysLabels");
-        add(Group.MAP, "showBiomes", VoxyMapConfig.SHOW_BIOMES, 0, 0, null);
-        add(Group.MAP, "showRenderDistance", VoxyMapConfig.SHOW_RENDER_DISTANCE, 0, 0, null);
-        add(Group.MAP, "biomeLabelMinArea", VoxyMapConfig.BIOME_LABEL_MIN_AREA, 1, 5000, null);
-        add(Group.MAP, "biomeLabelBackground", VoxyMapConfig.BIOME_LABEL_BACKGROUND, 0, 0, null);
 
         // The old "refresh policy / frontier / incremental" block was removed: the unified 2D tile
         // renderer streams Voxy sections live and has no global refresh lane, so those options did
         // nothing. Only the options that still affect the tile path are shown here.
-        section(Group.DATA, "voxymap.config.section.liveData");
-        add(Group.DATA, "liveTiles", VoxyMapConfig.LIVE_TILES, 0, 0, null);
         section(Group.DATA, "voxymap.config.section.mapScaleMemory");
         add(Group.DATA, "mapScale", VoxyMapConfig.MAP_SCALE, 1, 8, null);
+        section(Group.DATA, "voxymap.config.section.liveData");
+        add(Group.DATA, "liveTiles", VoxyMapConfig.LIVE_TILES, 0, 0, null);
         section(Group.DATA, "voxymap.config.section.cache");
+        add(Group.DATA, "maxLodLevel", VoxyMapConfig.MAX_LOD_LEVEL, 0, 4, null);
         add(Group.DATA, "cacheKeepCount", VoxyMapConfig.CACHE_KEEP_COUNT, 1, 100, null);
         add(Group.DATA, "diskCacheMaxMb", VoxyMapConfig.DISK_CACHE_MAX_MB, 256, 65536, null);
-        // Highest Voxy LOD level that is merged into the index; a change invalidates the cached
-        // index, hence it lives next to the cache settings.
-        add(Group.DATA, "maxLodLevel", VoxyMapConfig.MAX_LOD_LEVEL, 0, 4, null);
 
         section(Group.THREE_D, "voxymap.config.section.camera");
+        add(Group.THREE_D, "remember3dView", VoxyMapConfig.REMEMBER_3D_VIEW, 0, 0, null);
         add(Group.THREE_D, "fov3d", VoxyMapConfig.FOV_3D, 30, 110, null);
         add(Group.THREE_D, "verticalScale3d", VoxyMapConfig.VERTICAL_SCALE_3D, 0.1, 3.0, null);
+        add(Group.THREE_D, "zoomSens3d", VoxyMapConfig.ZOOM_SENS_3D, 0.2, 5.0, null);
         add(Group.THREE_D, "rotateSens3d", VoxyMapConfig.ROTATE_SENS_3D, 0.2, 5.0, null);
         add(Group.THREE_D, "panSens3d", VoxyMapConfig.PAN_SENS_3D, 0.2, 5.0, null);
-        add(Group.THREE_D, "zoomSens3d", VoxyMapConfig.ZOOM_SENS_3D, 0.2, 5.0, null);
-        add(Group.THREE_D, "remember3dView", VoxyMapConfig.REMEMBER_3D_VIEW, 0, 0, null);
         section(Group.THREE_D, "voxymap.config.section.advanced3d");
         add(Group.THREE_D, "advanced3dRender", VoxyMapConfig.ADVANCED_3D_RENDER, 0, 0, null);
+        add(Group.THREE_D, "autoHideContours3d", VoxyMapConfig.AUTO_HIDE_CONTOURS_3D, 0, 0, null);
         add(Group.THREE_D, "advanced3dAo", VoxyMapConfig.ADVANCED_3D_AO, 0, 100, null);
         add(Group.THREE_D, "fogDistance3d", VoxyMapConfig.FOG_DISTANCE_3D, 1000, 60000, null);
-        add(Group.THREE_D, "autoHideContours3d", VoxyMapConfig.AUTO_HIDE_CONTOURS_3D, 0, 0, null);
         section(Group.THREE_D, "voxymap.config.section.terrainMesh");
         add(Group.THREE_D, "gpuTerrainNearDistance", VoxyMapConfig.GPU_TERRAIN_NEAR_DISTANCE, 64, 4096, null);
         add(Group.THREE_D, "gpuTerrainMidDistance", VoxyMapConfig.GPU_TERRAIN_MID_DISTANCE, 256, 16384, null);
@@ -220,17 +218,17 @@ public class MapConfigScreen extends Screen {
         add(Group.THREE_D, "minDistance3d", VoxyMapConfig.MIN_DISTANCE_3D, 16, 4096, null);
         add(Group.THREE_D, "maxDistance3d", VoxyMapConfig.MAX_DISTANCE_3D, 512, 32768, null);
         section(Group.THREE_D, "voxymap.config.section.markerLabels");
-        add(Group.THREE_D, "playerMarkerHeight3d", VoxyMapConfig.PLAYER_MARKER_HEIGHT_3D, 0, 200, null);
         add(Group.THREE_D, "playerMarkerScale3d", VoxyMapConfig.PLAYER_MARKER_SCALE_3D, 0, 5, null);
+        add(Group.THREE_D, "playerMarkerHeight3d", VoxyMapConfig.PLAYER_MARKER_HEIGHT_3D, 0, 200, null);
         add(Group.THREE_D, "biomeLabel3dRange", VoxyMapConfig.BIOME_LABEL_3D_RANGE, 200, 20000, null);
 
         section(Group.PERFORMANCE, "voxymap.config.section.renderBudget");
         add(Group.PERFORMANCE, "gpuTextureBudgetMb", VoxyMapConfig.GPU_TEXTURE_BUDGET_MB, 32, 2048, null);
         add(Group.PERFORMANCE, "gpu3dTextureBudgetMb", VoxyMapConfig.GPU_3D_TEXTURE_BUDGET_MB, 32, 2048, null);
         section(Group.PERFORMANCE, "voxymap.config.section.tileCache");
-        add(Group.PERFORMANCE, "tileResidentCap", VoxyMapConfig.TILE_RESIDENT_CAP, 256, 8192, null);
         add(Group.PERFORMANCE, "keep3dTilesIn2d", VoxyMapConfig.KEEP_3D_TILES_IN_2D, 0, 0, null);
         add(Group.PERFORMANCE, "releaseTexturesOnClose", VoxyMapConfig.RELEASE_TEXTURES_ON_CLOSE, 0, 0, null);
+        add(Group.PERFORMANCE, "tileResidentCap", VoxyMapConfig.TILE_RESIDENT_CAP, 256, 8192, null);
         section(Group.PERFORMANCE, "voxymap.config.section.build");
         add(Group.PERFORMANCE, "gpu3dBuildThreads", VoxyMapConfig.GPU3D_BUILD_THREADS, 0, 16, null);
         add(Group.PERFORMANCE, "gpu3dBatchBuild", VoxyMapConfig.GPU3D_BATCH_BUILD, 1, 32, null);
